@@ -1,0 +1,15 @@
+void *sub_41b1f0(void *, uint32_t, void *);
+void *sub_41c070(void *, uint32_t, void *);
+void *sub_41fa60(void *, uint32_t, void *);
+void *sub_420480(void *, uint32_t, void *);
+void *sub_420510(void *, uint32_t, void *);
+void *sub_4241e0(void *, uint32_t, void *);
+void *sub_424350(void *, uint32_t, void *);
+void *sub_424480(void *, uint32_t, void *);
+void *sub_426e40(void *, uint32_t, void *);
+void *sub_427470(void *, uint32_t, void *);
+void *sub_4274e0(void *, uint32_t, void *);
+void *sub_4275b0(void *, uint32_t, void *);
+void *sub_427680(void *, uint32_t, void *);
+void *sub_42c0a0(void *, uint32_t, void *);
+void *sub_42c170(void *, uint32_t, void *);

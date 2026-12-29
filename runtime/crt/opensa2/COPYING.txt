@@ -1,0 +1,5 @@
+The six files in this directory are copied UNCHANGED from OpenSA2 (research/OpenSA2/runtime/):
+  sa2_locale.c/.h, sa2_localedata.h, sa2_codepage.c/.h, sa2_chardata.h
+OpenSA2, Copyright (C) 2026 kittycache, licensed GPL-3.0-only (see research/OpenSA2/LICENSE and NOTICE).
+sa2_localedata.h and sa2_chardata.h are generated from Wine's NLS data (Unicode CLDR / Microsoft code page
+tables); see the header comments in those files. This project's runtime/ is used under the same GPL-3.0 terms.

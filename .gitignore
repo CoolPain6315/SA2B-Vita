@@ -1,0 +1,19 @@
+research/
+build/
+evidence/
+.claude/state/
+.claude/settings.local.json
+*.iso
+*.vpk
+game-files/
+__pycache__/
+.DS_Store
+tools-ext/
+
+# Codex/helper scratch (recordings, readbacks, game art): never in git
+work/
+.codex/
+docs/emerald-hunt-mockups/
+
+# Black Market cover overrides (user/game art: never commit or upload)
+tools/music/boxart/

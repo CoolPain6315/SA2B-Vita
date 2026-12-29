@@ -1,0 +1,421 @@
+/* sa2v_neptcl.inc (included by sa2v_partnat.c after sa2v_pdrawjob.inc): ne_ptcl, the native sprite-particle DRAW pass.
+ * Branch native-ptcl (from fps-relax), 2026-11-21; design + numbers: docs/NATIVE_PARTICLES.md.
+ *
+ * What it replaces: the draw walk 0x492390 (generated body nat_491bf0 + the per-particle guest calls 0x491160 / 0x4911E0 / 0x41C070).
+ * Instead of one guest-call chain and one DrawPrimitiveUP per particle, the whole walk is plain C:
+ *   - the group / particle lists are walked in the game's own order with the game's own tests (group flags | 400h when N >= [G+24h],
+ *     the blend-mode writes to the record [2670544h] + byte [25EFFCCh], _ftol of the age, relax_ptcl thinning, the texlist test, the
+ *     record's +8 / +14h / +28h writes, the colour unpack 0x491E70 for groups with flag 80h);
+ *   - the quad of every particle is built here: njCalcPoint(M, position) -> the early-out (vz > N: nothing drawn), the unrotated
+ *     corners, or translate + rotateZ (angle table lookups as the game) -> the four corners; in plain single precision with the same
+ *     operation order as the exact builder (pd_quad / the x87 body), so the vertices are bit-identical except for the sign of a zero;
+ *   - the quads of one state RUN go to the game's vertex buffer ([1933EF8h] + cursor [1933F0Ch]) as ONE stitched triangle strip
+ *     (strips joined with two repeated vertices, exactly the stitching particle_merge does) and are drawn with ONE call of the
+ *     game's own draw 0x41C070 (-> DrawPrimitiveUP -> front end -> backend), instead of one call per particle;
+ *   - the state setup 0x491160 stays the game's (a guest call), with part_batch's skip rule evaluated here: a particle whose setup
+ *     part_batch would skip (same key, steady run) costs a key compare, no call. Every real setup is preceded by the flush of the
+ *     pending run, so the device-call order is: [run] setup [run] setup ... as the game issues them, minus the redundant ones.
+ * What it does NOT replace (honest scope): the particle storage (the game's 40h-byte records in guest memory, written by the spawners
+ * 0x492660 / 0x492050 and updated by the task main 0x492190 -> part_job on the worker, exact) and the spawn path. Reason (docs/
+ * NATIVE_PARTICLES.md section 2): after part_job the simulation is off the critical path, and a native SoA copy would have to be fed
+ * from the same guest records every tick (the groups hold caller-owned callbacks / templates), so it would add a copy, not remove work.
+ * Fallbacks (the whole walk runs the translated / generated path, counted): not PC24 / round-to-nearest, [1D19BA4h] == 0 (x87 _ftol),
+ * the matrix stack full or below its base (the game's rotated path would overwrite the live matrix), a pillarboxed event with the
+ * overlay hooks, a vertex buffer within 2 MB of its end, a particle / group pointer outside guest memory.
+ *
+ * Keys: run.cfg ne_ptcl= (host env SA2V_NE_PTCL), default 0 = the generated walk (unchanged). 1 = the native pass (fast quads),
+ * 2 = verify: every quad is also built with the exact builder (pd_quad, the x87 body's arithmetic); the exact corners are DRAWN,
+ * the fast ones compared (numerically, so -0 == +0), mismatches + max abs error in the NEPTCL line. Live A/B: ne_ptcl 0/1.
+ * ne_ptcl_sort= (default 0; VISUAL COMPROMISE, off unless asked): 1 = within an ADDITIVE-blend group (mode 1: SRCALPHA / ONE, order-independent) the quads are
+ * drawn grouped by texture (stable); 2 = the same for every group (alpha-blend groups: the draw order of OVERLAPPING translucent particles of different
+ * textures changes; the image differs only where they overlap). It cuts the state setups and draws from one per texture change to one per texture.
+ * ne_ptcl_sort=3 (IMAGE-EXACT): a quad may move ahead of earlier quads of other textures only when its screen-space bounding box (x/z, y/z of the
+ * corners, a 16 x 16 conservative cell mask) overlaps none of them; non-overlapping translucent quads commute, so the picture is pixel-identical to the
+ * game's order while same-texture quads are merged across the quads they do not touch. Culled particles' setups are skipped.
+ * ne_ptcl_maxv= (default 2640 vertices = 63 KB, the front end's merge limit is 64 KB / 8192 vertices): the longest stitched run.
+ * Coexists with relax_ptcl (thinning applies first, as in the walk), part_batch, particle_merge, part_job. pdraw_job is not used
+ * while this pass handles the walk (a job posted for it is cancelled). Counters: NEPTCL line at stop. */
+#include "sa2v_guestcall.h"
+int sa2v_ne_ptcl;                 /* run.cfg ne_ptcl= (main.c) / host env SA2V_NE_PTCL */
+int sa2v_ne_ptcl_maxv = 2640;     /* run.cfg ne_ptcl_maxv= */
+int sa2v_ne_ptcl_sort;
+int sa2v_ne_ptcl_merge;           /* run.cfg ne_ptcl_merge= : 1 = keep the pending run across a setup that changes no device state (exact draw order) */
+#if !defined(__arm__)
+int ne_trace;
+__attribute__((constructor)) static void ne_trace_env(void) { ne_trace = getenv("SA2V_NE_TRACE") != NULL; }
+#endif            /* run.cfg ne_ptcl_sort= (see the header) */
+int sa2v_ws_overlay_event(uint32_t gamestate, uint32_t event_id);
+extern int sa2v_ws_overlay __attribute__((weak));
+extern int sa2v_movie_stretch __attribute__((weak));
+extern int sa2v_relax_ptcl_skip(uint32_t particle);
+static struct {
+    uint64_t walks, handled, parts, thinned, neg, notex, colfn, real, skipped, culled, culled_skip, quads, rot, unrot, draws, solo, capflush, maxrun, overflow, badptr;
+    uint64_t fb[8], v_ok, v_bad, us, us_setup, us_draw, ngroups, sorted_groups, sorted_parts, sort_over, s3_runs, s3_moved, s3_viol, s3_pairs, m_peek, m_none, m_calls, m_free;
+    double maxerr;
+} NE;
+static const char *const ne_fbn[8] = { "fpu", "ftol", "mstack", "event", "vbuf", "recptr", "nodev", "other" };
+#if defined(SA2V_NE_TIMING)
+#define NE_T() sa2v_plat_mono_us()
+#else
+#define NE_T() 0ull
+#endif
+#define NE_FB(i) do { NE.fb[i]++; return 0; } while (0)
+static inline uint32_t ne_ftol(float f) { const double d = (double)f; return (d > -2147483649.0 && d < 2147483648.0) ? (uint32_t)(int32_t)d : 0x80000000u; }
+static inline int ne_pok(uint32_t a, uint32_t n) { return a >= 0x10000u && a + n > a && a + n <= 0x0A000000u; }
+typedef struct { u8 *g; uint32_t vb, w0, nv, maxv; int overflow; } ne_run;
+/* one 24-byte vertex (x y z colour u v) at the run's cursor */
+static inline void ne_vtx(u8 *q, uint32_t xb, uint32_t yb, uint32_t zb, uint32_t col, uint32_t ub, uint32_t vbits) {
+    wr32(q, xb); wr32(q + 4, yb); wr32(q + 8, zb); wr32(q + 12, col); wr32(q + 16, ub); wr32(q + 20, vbits);
+}
+/* draw the pending run: the descriptor the quad builder leaves (EFC = 98h strip, F04 = vertex count, F08 = the run's offset), the
+ * cursor advanced, then the game's own 0x41C070 (which zeroes the descriptor again) */
+static void ne_flush(void *state, ne_run *r) {
+    if (!r->nv) return;
+    u8 *g = r->g;
+    wr32(g + 0x01933F08u, r->w0); wr32(g + 0x01933EFCu, 0x98u); wr32(g + 0x01933F00u, 0u); wr32(g + 0x01933F04u, r->nv);
+    wr32(g + 0x01933F10u, 0u); wr32(g + 0x01933F14u, 0u);
+    wr32(g + 0x01933F0Cu, r->w0 + 24u * r->nv);
+    NE.draws++; if (r->nv > NE.maxrun) NE.maxrun = r->nv;
+    const uint64_t t0_ = NE_T();
+    gc_call(state, 0x41C070u, NULL, 0, NULL);
+    NE.us_draw += NE_T() - t0_;
+    r->w0 += 24u * r->nv; r->nv = 0;
+}
+/* append one quad (corners c[12] as float bits, colour, uv words) to the run; the first quad of a run starts it, later ones are stitched */
+static inline void ne_append(void *state, ne_run *r, const uint32_t *c, uint32_t col, uint32_t u01, uint32_t u23, uint32_t qa, uint32_t qb) {
+    if (r->nv + 6u + 4u > r->maxv) { NE.capflush++; ne_flush(state, r); }
+    if (r->w0 + 24u * (r->maxv + 8u) > 0x01400000u) { r->overflow = 1; NE.overflow++; return; }
+    u8 *q = r->g + r->vb + r->w0 + 24u * r->nv;
+    if (r->nv) {   /* stitch: the last vertex again, then the first vertex of this quad once more (so the strip restarts at an even index) */
+        memcpy(q, q - 24, 24); ne_vtx(q + 24, c[0], c[1], c[2], col, u01, qa);
+        q += 48; r->nv += 2u;
+    }
+    ne_vtx(q, c[0], c[1], c[2], col, u01, qa);
+    ne_vtx(q + 24, c[3], c[4], c[5], col, u01, qb);
+    ne_vtx(q + 48, c[6], c[7], c[8], col, u23, qa);
+    ne_vtx(q + 72, c[9], c[10], c[11], col, u23, qb);
+    r->nv += 4u; NE.quads++;
+}
+static int ne_event_gate(const u8 *g) {
+    const uint32_t gsv = rd32(g + 0x0174B040u), evv = rd32(g + 0x01DB0FCCu);
+    if (&sa2v_ws_overlay && sa2v_ws_overlay && sa2v_ws_overlay_event(gsv, evv)) return 1;
+    if (&sa2v_movie_stretch && sa2v_movie_stretch && gsv == 8u) return 1;
+    return 0;
+}
+/* the exact builder's corners for the same inputs (pd_quad: the x87 body's arithmetic) */
+static void ne_exact(const u8 *g, const float *M, uint32_t Nb, uint32_t P, uint32_t zoffb, uint32_t sizeb, uint32_t fl, pd_ent *e) {
+    e->a4 = zoffb; e->a8 = e->ac = sizeb; e->ang = rd32(g + P); e->fl = (uint8_t)(fl & 0x70u);
+    e->vec = P + 8u; e->v[0] = rd32(g + P + 8u); e->v[1] = rd32(g + P + 0xCu); e->v[2] = rd32(g + P + 0x10u);
+    pd_quad(g, e, M, Nb);
+}
+/* one prepared particle: its quad (when drawn), colour, texture record X and frame index */
+typedef struct { uint32_t c[12], col, X, idx; } ne_q;
+#define NE_MAXQ 3072u
+#define NE_MAXB 48u
+static uint32_t ne_rmask[NE_MAXB][8]; static uint8_t ne_solo_[NE_MAXQ];
+#if !defined(__arm__)
+static float ne_bb[NE_MAXQ][4]; static uint16_t ne_pos[NE_MAXQ]; static int ne_sortcheck = -1;
+#endif
+static ne_q ne_buf[NE_MAXQ]; static uint16_t ne_next[NE_MAXQ], ne_bhead[NE_MAXB], ne_btail[NE_MAXB]; static uint32_t ne_bX[NE_MAXB], ne_bidx[NE_MAXB]; static uint8_t ne_bdrawn[NE_MAXB], ne_st[NE_MAXQ];
+typedef struct {
+    void *state; u8 *g; uint32_t rec, M, Nb, nvb, one, last_m[12]; float Mf[12], N;
+    ne_run run; int verify, pbm, have_m; sa2v_d3d9 *dev;
+    uint64_t parts, thin, neg, notex, col, real, skipped, cull, cull_skip, rot, unrot, solo;
+    uint32_t loops;
+    uint32_t u01, u23, qa, qb, arg, ebx, fl;   /* the group's */
+} ne_ctx;
+/* particle P of group G (flags ebx, texlist slot t1): 0 = not drawn at all, 1 = culled (vz > N: its setup still counts), 2 = quad ready in *q.
+ * Thinning, ftol, colour unpack and the texlist tests are the walk's, in its order. */
+static inline int ne_prep(ne_ctx *x, uint32_t t1, uint32_t P, ne_q *q, int record_rec) {
+    u8 *g = x->g; const uint32_t rec = x->rec, ebx = x->ebx, fl = x->fl;
+    x->parts++;
+    const uint32_t idx = ne_ftol(ldf(g + P + 0x18u));
+    if (__builtin_expect(sa2v_relax_ptcl > 1, 0) && sa2v_relax_ptcl_skip(P)) { x->thin++; return 0; }
+    if ((int32_t)idx < 0) { x->neg++; return 0; }
+    uint32_t col = rd32(g + P + 0x14u);
+    if ((int8_t)ebx < 0) {
+        gc_regs rg = { GC_SET_ECX | GC_SET_EAX, 0xFFFFFFFFu, col, 0, 0, 0, 0 };
+        col = gc_call(x->state, 0x491E70u, &rg, 0, NULL); x->col++;
+    }
+    if (!ne_pok(t1, 4u)) { NE.badptr++; return 0; }
+    const uint32_t tl0 = rd32(g + t1);
+    if (!ne_pok(tl0 + 8u, 4u)) { NE.badptr++; return 0; }
+    if (rd32(g + tl0 + 8u) == 0u) { x->notex++; return 0; }
+    const uint32_t tl = record_rec ? rd32(g + rd32(g + rec + 0x20u)) : tl0;
+    const uint32_t ea = tl + idx * 12u + 8u;
+    if (!ne_pok(ea, 4u)) { NE.badptr++; return 0; }
+    const uint32_t ent = rd32(g + ea);
+    if (!ne_pok(ent + 0xCu, 4u)) { NE.badptr++; return 0; }
+    const uint32_t X = rd32(g + ent + 0xCu);
+    if (!ne_pok(X, 4u)) { NE.badptr++; return 0; }
+    q->X = X; q->idx = idx; q->col = col;
+    /* ---- the quad ---- */
+    const float *Mf = x->Mf, N = x->N;
+    const float vx0 = ldf(g + P + 8u), vy0 = ldf(g + P + 0xCu), vz0 = ldf(g + P + 0x10u);
+    float px = Mf[1] * vy0 + Mf[0] * vx0; px = px + Mf[2] * vz0;
+    float py = Mf[4] * vx0 + Mf[5] * vy0; py = py + Mf[6] * vz0;
+    float pz = Mf[8] * vx0 + Mf[9] * vy0; pz = pz + Mf[10] * vz0;
+    const float vx = Mf[3] + px, vy = Mf[7] + py, vz = Mf[11] + pz;
+    const int gt = vz > N;
+    if (gt && !x->verify) { x->cull++; return 1; }
+    const float p38 = ldf(g + P + 0x38u);
+    const float zoff = ((ebx & 0x100u) && !(N == p38)) ? p38 : N;
+    const float w = ldf(g + P + 4u) * 0.5f, h = w;
+    const uint32_t ang = rd32(g + P);
+    uint32_t *c = q->c;
+    if ((ang & 0xFFFFu) == 0u) {
+        const float xm = vx - w, xp = w + vx, zz = vz + zoff;
+        float y0, y1;
+        if (fl & 0x40u) { y0 = vy; y1 = (h + h) + vy; } else { y0 = vy - h; y1 = h + vy; }
+        c[0] = pd_fb(xm); c[1] = pd_fb(y0); c[2] = pd_fb(zz); c[3] = pd_fb(xm); c[4] = pd_fb(y1); c[5] = pd_fb(zz);
+        c[6] = pd_fb(xp); c[7] = pd_fb(y0); c[8] = pd_fb(zz); c[9] = pd_fb(xp); c[10] = pd_fb(y1); c[11] = pd_fb(zz);
+        x->unrot++;
+    } else {
+        const float sn = pd_trig(g, ang, 0), cn = pd_trig(g, ang, 1), ns = -sn, zz = vz + zoff, nw = -w, nh = -h;
+        /* corners (-w,-h) (-w,h) (w,-h) (w,h): X = vx + (ns*y + cn*x), Y = vy + (sn*x + cn*y), Z = vz + zoff (njCalcPoint of translate * rotateZ) */
+        c[0] = pd_fb(vx + (ns * nh + cn * nw)); c[1] = pd_fb(vy + (sn * nw + cn * nh)); c[2] = pd_fb(zz);
+        c[3] = pd_fb(vx + (ns * h + cn * nw));  c[4] = pd_fb(vy + (sn * nw + cn * h));  c[5] = pd_fb(zz);
+        c[6] = pd_fb(vx + (ns * nh + cn * w));  c[7] = pd_fb(vy + (sn * w + cn * nh));  c[8] = pd_fb(zz);
+        c[9] = pd_fb(vx + (ns * h + cn * w));   c[10] = pd_fb(vy + (sn * w + cn * h));  c[11] = pd_fb(zz);
+        x->rot++;
+    }
+    if (x->verify) {
+        pd_ent e; ne_exact(g, Mf, x->Nb, P, pd_qbits((double)zoff), pd_qbits(r24((double)ldf(g + P + 4u) * 0.5)), fl, &e);
+        const int egt = e.kind == 0;
+        int bad = egt != gt;
+        if (!egt && !gt) {
+            for (int i = 0; i < 12; i++) {
+                const float a = pd_f(c[i]), b = pd_f(e.c[i]);
+                if (!(a == b) && !(a != a && b != b)) { bad = 1; const double er = a > b ? (double)a - (double)b : (double)b - (double)a; if (er > NE.maxerr) NE.maxerr = er; }
+            }
+            memcpy(c, e.c, 12 * sizeof(uint32_t));   /* the exact corners are drawn */
+            if (e.kind == 2) { memcpy(x->last_m, e.m, sizeof x->last_m); x->have_m = 1; }
+        }
+        if (bad) NE.v_bad++; else NE.v_ok++;
+        if (gt) { x->cull++; return 1; }
+    }
+    return 2;
+}
+/* the record writes + setup 0x491160(arg) for texture record X / frame idx: skipped when part_batch would skip it (same rule, same key), else the real chain */
+static inline void ne_setup(ne_ctx *x, uint32_t X, uint32_t idx, int *skipped_out) {
+    u8 *g = x->g; const uint32_t rec = x->rec;
+    wr32(g + rec + 8u, X + 4u); wr32(g + rec + 0x28u, idx); wr32(g + rec + 0x14u, rd32(g + X));
+    int skip = 0, same_dbg = -1;
+    if (x->pbm) {
+        pb_key k; const uint32_t r8 = X + 4u;
+        k.arg = x->arg; k.m38 = rd32(g + 0x1AEFC38u); k.rec = rec; k.r8 = r8; k.rc = rd32(g + rec + 0xCu); k.r18 = rd32(g + rec + 0x18u);
+        k.t0 = r8 ? rd32(g + r8) : 0; k.t18 = r8 ? rd32(g + r8 + 0x18u) : 0; k.t1c = r8 ? rd32(g + r8 + 0x1Cu) : 0;
+        k.gen = x->dev->res_gen; k.cre = x->dev->stats.created[SA2V_T_TEXTURE];
+        const int same = pb.open && memcmp(&k, &pb.key, sizeof k) == 0; same_dbg = same;
+        if (x->pbm >= 3) skip = same && pb.open && pb3.nreal >= 2u;
+        else if (x->pbm == 1) skip = same && pb.same >= 2u;
+    }
+#if !defined(__arm__)
+    if (ne_trace && x->pbm) { pb_key k2; const uint32_t r8 = X + 4u; (void)k2; fprintf(stderr, "NETR w %u arg %u r8 %08x rc %08x same %d nreal %u skip %d\n", (unsigned)pn_cnt.draw, x->arg, r8, rd32(g + rec + 0xCu), same_dbg, pb3.nreal, skip); }
+#endif
+    int noflush = 0;
+    if (!skip && x->pbm >= 3 && pb.open && pb3.nreal >= 2u && x->run.nv) {
+        /* part_batch's memo knows this transition: an entry with no effective device call changes no state, so the pending quads need no flush */
+        NE.m_peek++;
+        pb_key k3; const uint32_t r8 = X + 4u;
+        k3.arg = x->arg; k3.m38 = rd32(g + 0x1AEFC38u); k3.rec = rec; k3.r8 = r8; k3.rc = rd32(g + rec + 0xCu); k3.r18 = rd32(g + rec + 0x18u);
+        k3.t0 = r8 ? rd32(g + r8) : 0; k3.t18 = r8 ? rd32(g + r8 + 0x18u) : 0; k3.t1c = r8 ? rd32(g + r8 + 0x1Cu) : 0;
+        k3.gen = x->dev->res_gen; k3.cre = x->dev->stats.created[SA2V_T_TEXTURE];
+        pb_entry *e = pb_find(&pb.key, &k3, pb_hash(&pb.key, &k3));
+        sa2v_rt *rt3 = pb_rt();
+        if (!e || !e->ok) NE.m_none++;
+        else if (e->ncalls) NE.m_calls++;
+        else if (sa2v_ne_ptcl_merge && rt3 && !rt3->trapped && !rt3->trace && !sa2v_glue_clock) { noflush = 1; NE.m_free++; }
+    }
+    if (skip) { pb.skipped++; x->skipped++; }
+    else { if (!noflush) ne_flush(x->state, &x->run); const uint64_t t0_ = NE_T(); const uint32_t a = x->arg; gc_call(x->state, 0x491160u, NULL, 1, &a); NE.us_setup += NE_T() - t0_; x->real++; }
+    if (skipped_out) *skipped_out = skip;
+}
+static inline void ne_emit(ne_ctx *x, const ne_q *q) {
+    const float zzf = pd_f(q->c[2]);
+    if (zzf > -1.13f && zzf < -1.0f) {   /* possible HUD-row candidate depth (sa2v_hud_row_candidate_state): drawn alone, as the game's own single quad */
+        ne_flush(x->state, &x->run); ne_append(x->state, &x->run, q->c, q->col, x->u01, x->u23, x->qa, x->qb); ne_flush(x->state, &x->run); NE.solo++; x->solo++;
+        return;
+    }
+    if (x->run.overflow) return;
+    ne_append(x->state, &x->run, q->c, q->col, x->u01, x->u23, x->qa, x->qb);
+}
+/* sort=3: the quad's conservative 16x16 screen-cell mask (x/z, y/z of its corners; a quad whose z is not safely negative blocks everything) */
+static inline void ne_qmask(const uint32_t *c, uint32_t *m, float *bb) {
+    const float z = pd_f(c[2]);
+    if (!(z < -1.0e-6f)) { for (int i = 0; i < 8; i++) m[i] = 0xFFFFFFFFu; if (bb) { bb[0] = bb[2] = -1e30f; bb[1] = bb[3] = 1e30f; } return; }
+    const float inv = 1.0f / z;
+    float u0 = 1e30f, u1 = -1e30f, v0 = 1e30f, v1 = -1e30f;
+    for (int i = 0; i < 4; i++) { const float u = pd_f(c[3 * i]) * inv, v = pd_f(c[3 * i + 1]) * inv; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }
+    if (bb) { bb[0] = u0; bb[1] = u1; bb[2] = v0; bb[3] = v1; }
+    int x0 = (int)((u0 + 2.0f) * 4.0f), x1 = (int)((u1 + 2.0f) * 4.0f), y0 = (int)((v0 + 1.5f) * (16.0f / 3.0f)), y1 = (int)((v1 + 1.5f) * (16.0f / 3.0f));
+    if (u0 + 2.0f < 0) x0 = 0; if (u1 + 2.0f < 0) x1 = 0; if (v0 + 1.5f < 0) y0 = 0; if (v1 + 1.5f < 0) y1 = 0;
+    if (x0 < 0) x0 = 0; if (x0 > 15) x0 = 15; if (x1 < 0) x1 = 0; if (x1 > 15) x1 = 15;
+    if (y0 < 0) y0 = 0; if (y0 > 15) y0 = 15; if (y1 < 0) y1 = 0; if (y1 > 15) y1 = 15;
+    for (int i = 0; i < 8; i++) m[i] = 0;
+    const uint32_t row = (uint32_t)(((1u << (x1 + 1)) - 1u) & ~((1u << x0) - 1u));
+    for (int y = y0; y <= y1; y++) m[y >> 1] |= row << ((y & 1) * 16);
+}
+/* the whole walk; returns 1 when handled (the return address popped, as a native function), 0 = run the generated walk */
+static int neptcl_try(void *state, void *memory) {
+    u8 *s = (u8 *)state, *g = (u8 *)memory;
+    NE.walks++;
+    uint16_t cw; memcpy(&cw, s + N_CW, 2);
+    if ((cw & 0xF00u) != 0) NE_FB(0);
+    if (!rd32(g + 0x01D19BA4u)) NE_FB(1);
+    const uint32_t M = rd32(g + 0x01A557FCu), lo = rd32(g + 0x0267053Cu), hi = rd32(g + 0x02670588u);
+    if (!ne_pok(M, 0x60u) || M < lo || M + 0x30u > hi) NE_FB(2);
+    if (ne_event_gate(g)) NE_FB(3);
+    const uint32_t vb = rd32(g + 0x01933EF8u), w0 = rd32(g + 0x01933F0Cu);
+    if (!vb || w0 > 0x01400000u - 0x00200000u) NE_FB(4);
+    const uint32_t rec = rd32(g + 0x02670544u);
+    if (!ne_pok(rec, 0x40u)) NE_FB(5);
+    if (PD.posted) { sa2v_pdraw_sync(); } pd_for_disp = 0; pd_live = 0;
+    const uint64_t t_start = sa2v_plat_mono_us();
+    NE.handled++;
+    ne_ctx X0, *x = &X0; memset(x, 0, sizeof *x);
+    x->state = state; x->g = g; x->rec = rec; x->M = M;
+    x->verify = sa2v_ne_ptcl == 2;
+    x->dev = sa2v_part_batch ? pb_dev() : NULL;
+    x->pbm = x->dev ? sa2v_part_batch : 0;
+    for (int i = 0; i < 12; i++) x->Mf[i] = pd_f(rd32(g + M + 4u * i));
+    x->Nb = rd32(g + 0x008AF004u); x->nvb = pd_qbits((double)pd_f(x->Nb)); x->N = pd_f(x->Nb); x->one = 0x3F800000u;
+    x->run = (ne_run){ g, vb, w0, 0, (uint32_t)(sa2v_ne_ptcl_maxv < 16 ? 16 : sa2v_ne_ptcl_maxv), 0 };
+    /* ---- the walk's head: 0x420510(0, [19341C4h], [19341C8h], [19341C0h]) unless [1A55808h] ---- */
+    pb_break();
+    if (rd32(g + 0x01A55808u) == 0) {
+        const uint32_t a[4] = { 0u, rd32(g + 0x019341C4u), rd32(g + 0x019341C8u), rd32(g + 0x019341C0u) };
+        gc_call(state, 0x420510u, NULL, 4, a);
+    }
+    g[0x025EFFCCu] = 0;   /* byte [25EFFCCh] = 0 (the walk's first store) */
+    uint32_t loops = 0;
+    for (uint32_t G = rd32(g + 0x01A5A3B4u); G; G = rd32(g + G + 0x34u)) {
+        if (!ne_pok(G, 0x38u) || ++loops > 100000u) { NE.badptr++; break; }
+        const uint32_t P0 = rd32(g + G + 0x30u);
+        if (!P0) continue;
+        uint32_t ebx = rd32(g + G);
+        if (x->N >= ldf(g + G + 0x24u)) ebx |= 0x400u;
+        const uint32_t mode = ebx & 3u;
+        if (mode == 1u) { wr32(g + rec + 0xCu, (rd32(g + rec + 0xCu) & 0x3FFFFFFu) | 0x84000000u); g[0x025EFFCCu] = 0; }
+        else if (mode == 2u) { wr32(g + rec + 0xCu, (rd32(g + rec + 0xCu) & 0x3FFFFFFu) | 0x94000000u); g[0x025EFFCCu] = 1; }
+        else g[0x025EFFCCu] = 0;
+        ne_flush(state, &x->run);        /* nothing may be pending across a state call */
+        pb_break(); gc_call(state, 0x42A870u, NULL, 0, NULL);
+        const uint32_t t1 = rd32(g + G + 4u);
+        wr32(g + rec + 0x20u, t1); NE.ngroups++;
+        x->ebx = ebx; x->fl = ebx & 0x70u; x->arg = (~(ebx >> 3)) & 1u;
+        x->u01 = (x->fl & 0x10u) ? x->one : x->nvb; x->u23 = (x->fl & 0x10u) ? x->nvb : x->one;
+        x->qa = (x->fl & 0x20u) ? x->nvb : x->one; x->qb = (x->fl & 0x20u) ? x->one : x->nvb;
+        uint32_t P = P0;
+        const int sortg = !x->verify && ((sa2v_ne_ptcl_sort >= 2) || (sa2v_ne_ptcl_sort == 1 && mode == 1u));
+        if (sortg) {
+            /* ---- grouped by texture (a visual compromise, see the header): collect, bucket by texture record, emit bucket by bucket ---- */
+            uint32_t nq = 0, nb = 0, lastb = 0xFFFFu;
+            for (; P; P = rd32(g + P + 0x30u)) {
+                if (!ne_pok(P, 0x40u) || ++loops > 400000u) { NE.badptr++; goto done; }
+                if (nq >= NE_MAXQ) { NE.sort_over++; break; }
+                const int st = ne_prep(x, t1, P, &ne_buf[nq], 0);
+                if (!st) continue;
+                const uint32_t Xk = ne_buf[nq].X;
+                if (sa2v_ne_ptcl_sort == 3) {
+                    if (st == 1) continue;   /* culled: nothing to draw, its setup is skipped */
+                    uint32_t m[8]; float bb4[4];
+                    ne_qmask(ne_buf[nq].c, m, bb4);
+                    { const float zz = pd_f(ne_buf[nq].c[2]); if (zz > -1.13f && zz < -1.0f) for (int i = 0; i < 8; i++) m[i] = 0xFFFFFFFFu; }   /* the solo depths block everything */
+                    int tgt = -1;
+                    for (int i = (int)nb - 1; i >= 0; i--) {
+                        if (ne_bX[i] == Xk) { tgt = i; break; }
+                        uint32_t hit = 0; for (int k = 0; k < 8; k++) hit |= ne_rmask[i][k] & m[k];
+                        if (hit) break;
+                    }
+                    if (tgt < 0) {
+                        if (nb >= NE_MAXB) { NE.sort_over++; break; }
+                        tgt = (int)nb++; ne_bX[tgt] = Xk; ne_bidx[tgt] = ne_buf[nq].idx; ne_bhead[tgt] = 0xFFFFu; ne_btail[tgt] = 0xFFFFu; ne_bdrawn[tgt] = 1;
+                        for (int k = 0; k < 8; k++) ne_rmask[tgt][k] = 0;
+                        NE.s3_runs++;
+                    } else if ((uint32_t)tgt != nb - 1u) NE.s3_moved++;
+                    for (int k = 0; k < 8; k++) ne_rmask[tgt][k] |= m[k];
+                    ne_st[nq] = 2; ne_next[nq] = 0xFFFFu;
+                    if (ne_bhead[tgt] == 0xFFFFu) ne_bhead[tgt] = (uint16_t)nq; else ne_next[ne_btail[tgt]] = (uint16_t)nq;
+                    ne_btail[tgt] = (uint16_t)nq;
+#if !defined(__arm__)
+                    memcpy(ne_bb[nq], bb4, sizeof bb4);
+#endif
+                    nq++;
+                    continue;
+                }
+                uint32_t b = lastb;
+                if (b == 0xFFFFu || ne_bX[b] != Xk) { for (b = 0; b < nb && ne_bX[b] != Xk; b++) { } }
+                if (b >= nb) {
+                    if (nb >= NE_MAXB) { NE.sort_over++; break; }   /* too many textures: the rest of the group goes the immediate way */
+                    b = nb++; ne_bX[b] = Xk; ne_bidx[b] = ne_buf[nq].idx; ne_bhead[b] = 0xFFFFu; ne_btail[b] = 0xFFFFu; ne_bdrawn[b] = 0;
+                }
+                lastb = b; ne_st[nq] = (uint8_t)st;
+                ne_next[nq] = 0xFFFFu;
+                if (ne_bhead[b] == 0xFFFFu) ne_bhead[b] = (uint16_t)nq; else ne_next[ne_btail[b]] = (uint16_t)nq;
+                ne_btail[b] = (uint16_t)nq;
+                if (st == 2) ne_bdrawn[b] = 1;
+                nq++;
+            }
+            NE.sorted_groups++; NE.sorted_parts += nq;
+            uint32_t epos = 0; (void)epos;
+            for (uint32_t b = 0; b < nb; b++) {
+                if (!ne_bdrawn[b]) continue;   /* every particle of this texture was culled: its setup is not needed */
+                ne_setup(x, ne_bX[b], ne_bidx[b], NULL);
+                for (uint16_t i = ne_bhead[b]; i != 0xFFFFu; i = ne_next[i]) if (ne_st[i] == 2) { ne_emit(x, &ne_buf[i]);
+#if !defined(__arm__)
+                    ne_pos[i] = (uint16_t)epos++;
+#endif
+                }
+            }
+#if !defined(__arm__)
+            if (sa2v_ne_ptcl_sort == 3) {   /* host check: every pair whose order flipped has disjoint screen boxes */
+                if (ne_sortcheck < 0) ne_sortcheck = getenv("SA2V_NE_SORTCHECK") != NULL;
+                if (ne_sortcheck) for (uint32_t i = 0; i < nq; i++) for (uint32_t j = i + 1; j < nq; j++) if (ne_pos[i] > ne_pos[j]) {
+                    NE.s3_pairs++;
+                    const float *a = ne_bb[i], *c2 = ne_bb[j];
+                    if (!(a[1] < c2[0] || c2[1] < a[0] || a[3] < c2[2] || c2[3] < a[2])) NE.s3_viol++;
+                }
+            }
+#endif
+            ne_flush(state, &x->run);
+            /* P (if not NULL) = the particle that did not fit: continue immediately from there (it was not stored) */
+        }
+        ne_q q1;
+        for (; P; P = rd32(g + P + 0x30u)) {
+            if (!ne_pok(P, 0x40u) || ++loops > 400000u) { NE.badptr++; goto done; }
+            const int st = ne_prep(x, t1, P, &q1, 1);
+            if (!st) continue;
+            ne_setup(x, q1.X, q1.idx, NULL);
+            if (st == 2) ne_emit(x, &q1);
+        }
+    }
+done:
+    ne_flush(state, &x->run);
+    /* ---- the walk's tail: record flags, byte [25EFFCCh] = 1, 0x420510([193411Ch], ...) unless [1A55808h] ---- */
+    wr32(g + rec + 0xCu, (rd32(g + rec + 0xCu) & 0x3FFFFFFu) | 0x94000000u); g[0x025EFFCCu] = 1;
+    if (rd32(g + 0x01A55808u) == 0) {
+        const uint32_t a[4] = { rd32(g + 0x0193411Cu), rd32(g + 0x019341C4u), rd32(g + 0x019341C8u), rd32(g + 0x019341C0u) };
+        gc_call(state, 0x420510u, NULL, 4, a);
+    }
+    pb_break();
+    if (x->have_m) for (int i = 0; i < 12; i++) wr32(g + M + 0x30u + 4u * i, x->last_m[i]);   /* the scratch slot the game's rotated path leaves (verify mode only) */
+    NE.parts += x->parts; NE.thinned += x->thin; NE.neg += x->neg; NE.notex += x->notex; NE.colfn += x->col; NE.real += x->real; NE.skipped += x->skipped;
+    NE.culled += x->cull; NE.culled_skip += x->cull_skip; NE.rot += x->rot; NE.unrot += x->unrot;
+    NE.us += sa2v_plat_mono_us() - t_start;
+    gc_return(state, memory, 0u);
+    return 1;
+}
+static void ne_dump(void (*out)(const char *)) {
+    if (!sa2v_ne_ptcl && !NE.walks) return;
+    char b[1300]; int k = 0;
+    const double nw = NE.handled ? (double)NE.handled : 1.0;
+    k += snprintf(b + k, sizeof b - k, "NEPTCL mode %d sort %d maxv %d walks %llu handled %llu fallback", sa2v_ne_ptcl, sa2v_ne_ptcl_sort, sa2v_ne_ptcl_maxv, (unsigned long long)NE.walks, (unsigned long long)NE.handled);
+    for (int i = 0; i < 8; i++) if (NE.fb[i]) k += snprintf(b + k, sizeof b - k, " %s %llu", ne_fbn[i], (unsigned long long)NE.fb[i]);
+    k += snprintf(b + k, sizeof b - k, " | per walk: particles %.1f (thinned %.1f ftol<0 %.1f no-tex %.1f) culled %.1f quads %.1f (rot %.1f unrot %.1f solo %.2f) draws %.1f max run %llu verts | setups real %.1f skipped %.1f colfn %.2f | sorted groups %.2f parts %.1f over %llu | sort3 runs %llu moved %llu flipped-pairs %llu overlapping(viol) %llu | merge peek %llu none %llu with-calls %llu free %llu | spawns intercepted 0 (storage stays the game's) | us/walk %.1f (setup calls %.1f, draw calls %.1f) | overflow %llu badptr %llu verify ok %llu bad %llu maxerr %.3g",
+                  (double)NE.parts / nw, (double)NE.thinned / nw, (double)NE.neg / nw, (double)NE.notex / nw, (double)NE.culled / nw, (double)NE.quads / nw,
+                  (double)NE.rot / nw, (double)NE.unrot / nw, (double)NE.solo / nw, (double)NE.draws / nw, (unsigned long long)NE.maxrun, (double)NE.real / nw, (double)NE.skipped / nw, (double)NE.colfn / nw,
+                  (double)NE.sorted_groups / nw, (double)NE.sorted_parts / nw, (unsigned long long)NE.sort_over, (unsigned long long)NE.s3_runs, (unsigned long long)NE.s3_moved, (unsigned long long)NE.s3_pairs, (unsigned long long)NE.s3_viol, (unsigned long long)NE.m_peek, (unsigned long long)NE.m_none, (unsigned long long)NE.m_calls, (unsigned long long)NE.m_free,
+                  (double)NE.us / nw, (double)NE.us_setup / nw, (double)NE.us_draw / nw, (unsigned long long)NE.overflow, (unsigned long long)NE.badptr, (unsigned long long)NE.v_ok, (unsigned long long)NE.v_bad, NE.maxerr);
+    out(b);
+}

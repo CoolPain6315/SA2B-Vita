@@ -1,0 +1,2 @@
+perf/timings.tsv merge=union
+perf/OVER_5_MIN.md merge=union
