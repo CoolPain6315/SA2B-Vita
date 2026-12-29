@@ -78,8 +78,6 @@ static const struct {
       8, { "Original", "Blue", "Red", "Pink", "Purple", "Yellow", "Green", "Orange" } },
     { SA2V_OS_PAGE_GAMEPLAY, "mech_walker_physics", "Chao Walker Mech Speed", "Tails, Eggman and Dark Chao Walker use the Chao Walker's faster mech running speed and acceleration.",
       2, { "Off", "On" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "metal_less_slide", "Metal Sonic Reduced Slide", "Cuts Metal Sonic's slippery braking and coasting slide by more than half, especially noticeable in the Chao Garden.",
-      2, { "Off", "On" } },
     { SA2V_OS_PAGE_GAMEPLAY, "infinite_lives", "Infinite Lives", "Lives never run out. The life icon stays on screen without the number.",
       2, { "Off", "On" } },
 
