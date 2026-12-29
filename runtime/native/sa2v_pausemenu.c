@@ -56,7 +56,7 @@ void *sub_43d240(void *state, uint32_t pc, void *memory) {
 
 /* ---- Compact stock pause renderer (0x00440AD0 -> skm_440ad0) ---- */
 void *skm_440ad0(void *state, uint32_t pc, void *memory);
-static void pm_draw_stock(void *state, uint32_t pc, void *memory, const int *slots, int n) {
+static void *pm_draw_stock(void *state, uint32_t pc, void *memory, const int *slots, int n) {
     uint8_t *g = (uint8_t *)memory;
     uint32_t saved[6];
     memcpy(saved, g + PM_STOCK_SLOTS, sizeof saved);
@@ -65,10 +65,13 @@ static void pm_draw_stock(void *state, uint32_t pc, void *memory, const int *slo
         gc_wr32(g + PM_STOCK_SLOTS + 4u * (uint32_t)i, saved[slots[i]]);
     GM8(g, 0x01933EB2u) = (uint8_t)n;
     GM8(g, 0x01933EB1u) = (uint8_t)pm_sel;
-    skm_440ad0(state, pc, memory);
+    /* skm_440ad0 is a lifted x86 function ending in retl (ESP += 4): return its
+     * result directly and never follow it with gc_return (which would pop ESP twice). */
+    void *result = skm_440ad0(state, pc, memory);
     memcpy(g + PM_STOCK_SLOTS, saved, sizeof saved);
     GM8(g, 0x01933EB2u) = old_count;
     GM8(g, 0x01933EB1u) = old_sel;
+    return result;
 }
 
 void *sub_440ad0(void *state, uint32_t pc, void *memory) {
@@ -81,8 +84,7 @@ void *sub_440ad0(void *state, uint32_t pc, void *memory) {
         slots[n++] = 4;                                       /* Help & Options */
         slots[n++] = 5;                                       /* Quit */
         if (pm_sel >= n) pm_sel = 0;
-        pm_draw_stock(state, pc, memory, slots, n);
-        return gc_return(state, memory, 0);
+        return pm_draw_stock(state, pc, memory, slots, n);
     }
     return skm_440ad0(state, pc, memory);
 }
@@ -148,6 +150,9 @@ void *sub_43d310(void *state, uint32_t pc, void *memory) {
         return pm_dispatch_after_display(state, pc, memory);
     }
 
-    pm_draw_stock(state, pc, memory, slots, n);
-    return gc_return(state, memory, 0);
+    if ((int8_t)GM8(g, 0x01934B06u) < 0)
+        return gc_return(state, memory, 0);
+    void *result = pm_draw_stock(state, 0x00440AD0u, memory, slots, n);
+    gc_wr32((uint8_t *)state + GC_EAX, 0);
+    return result;
 }
