@@ -1,0 +1,61 @@
+SA2B-Vita (Sonic Adventure 2: Battle — PS Vita)
+
+This project is licensed under the GNU General Public License v3.0 (GPL-3.0-only).
+See the full license text in LICENSE.
+
+========================================================================
+OpenSA2 (GPL-3.0-only)
+========================================================================
+
+Portions of this project include and adapt code from OpenSA2:
+  Copyright (C) 2026 kittycache
+  Licensed under GPL-3.0-only.
+
+Files from OpenSA2 include:
+  - runtime/crt/opensa2/ (sa2_locale.c/.h, sa2_localedata.h,
+    sa2_codepage.c/.h, sa2_chardata.h, COPYING.txt)
+  - research/OpenSA2/tools/s7/ (f80_legalize.py, f80_shims.c)
+  - research/OpenSA2/tools/s8/ (f80_double.py, f80_shims_double.c)
+
+OpenSA2's preserved license, notice, and third-party attribution files
+are kept under research/OpenSA2/ (LICENSE, NOTICE, THIRD_PARTY_NOTICES.md,
+and research/OpenSA2/licenses/).
+
+========================================================================
+Third-Party Components & Data
+========================================================================
+
+- Wine, Unicode, CLDR, and code-page data (LGPL-2.1-or-later / Unicode):
+  runtime/crt/opensa2/sa2_localedata.h and sa2_chardata.h are generated
+  from Wine's NLS data (Unicode CLDR / Microsoft code-page tables) as
+  preserved from OpenSA2. See research/OpenSA2/THIRD_PARTY_NOTICES.md
+  and research/OpenSA2/licenses/ (Wine-LICENSE.txt, Wine-LGPL-2.1.txt,
+  Proton-Wine-attribution.txt, Unicode.txt, CLDR-release48.txt).
+
+- pl_mpeg (MIT License):
+  third_party/pl_mpeg/pl_mpeg.h — single-header MPEG-1 video decoder by
+  Dominic Szablewski, used for software fallback SFD movie decoding.
+
+- DejaVu / Bitstream Vera Fonts (Bitstream Vera License):
+  runtime/native/sa2v_font_data.c contains rasterized glyphs derived from
+  DejaVu / Bitstream Vera Fonts, Copyright (c) 2003 Bitstream, Inc.
+
+- Remill (Apache-2.0):
+  The static translation pipeline (tools/x87sem/ and
+  tools/docker/remill/Dockerfile) uses Remill 5.0.7
+  (commit c0f90b9e4a251615288ed4b65ead81cea617da8c),
+  Copyright (c) 2017 Trail of Bits, Inc., licensed under Apache-2.0
+  (see research/OpenSA2/licenses/Remill-Apache-2.0.txt).
+
+- FFmpeg (GPL / LGPL) — used by the optional cross-platform data
+  builders to transcode cutscene videos from the user's Steam copy for
+  PS Vita hardware playback.
+
+========================================================================
+Non-Affiliation & Game Rights
+========================================================================
+
+Sonic Adventure 2 and Sonic Adventure 2: Battle, including the original
+game executable and assets, are trademarks and copyright SEGA. This
+project is an unofficial, non-commercial fan project and does not grant
+any rights to SEGA's intellectual property or game materials.

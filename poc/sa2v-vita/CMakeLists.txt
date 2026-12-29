@@ -992,7 +992,7 @@ endif()
 target_compile_options(${PROJECT_NAME} PRIVATE -include ${SA2V_OFFSETS_H})
 target_include_directories(${PROJECT_NAME} PRIVATE
   ${RT}/imports ${RT}/crt ${RT}/sched ${RT}/files ${RT}/com ${RT}/window ${RT}/input ${RT}/platform ${RT}/audio ${RT}/d3d9 ${RT}/gxm ${RT}/native
-  ${X87}/glue ${TOP}/build/x87sem ${TOP}/research/OpenSA2/runtime)
+  ${X87}/glue ${TOP}/build/x87sem)
 target_compile_definitions(${PROJECT_NAME} PRIVATE SA2V_PAD=${SA2V_PAD})
 # guest heap size in MiB (runtime/imports/sa2v_rt.h, default 84): cmake ... -DSA2V_HEAP_MB=68 (tools/mem, memory work 2026-10-23)
 # native-int1 memory budget (2026-11-21): this tree's code + bss is ~4.7 MB larger than pt122; the int1rel eboot booted with NEGATIVE free user memory and died at the first big

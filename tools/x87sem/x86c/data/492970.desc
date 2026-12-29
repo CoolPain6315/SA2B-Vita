@@ -1,0 +1,6 @@
+/* guest 0x00492970, a display callback (cdecl (object); plain `ret`) with its two tail-jump targets 0x4941C0 and
+ * 0x493E80 (reached only from here, so they are part of this native): saves the current matrix to 0x1DDA380 and
+ * multiplies it in (0x427040); then, when the object's [+4Ch] model is set, replaces the argument with it and draws
+ * (0x4941C0 when [0x1A5A3E4] != 0, else 0x493E80): the scene entries' visibility (0x4926D0), matrices (0x426E40,
+ * rotations), material and draw-queue records ([0x1A5A3C4..D0]) and the draw calls 0x42A870/0x42B5A0/0x429710/
+ * 0x495EB0/0x495FF0/0x496160/0x496310/0x42F770/0x420510. */

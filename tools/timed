@@ -1,0 +1,44 @@
+#!/bin/bash
+# Run a command and record its real elapsed time in perf/timings.tsv.
+#
+# Usage: tools/timed <category> "<label>" -- <command...>
+#   category: clean-build | incr-build | compile | link | focused-test | full-test |
+#             deploy | launch | gameplay-test | profile | research | other
+# Output of the command passes through unchanged; the exit code is preserved.
+# Runs over 300 s are also appended to perf/OVER_5_MIN.md as an open investigation.
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LEDGER="$ROOT/perf/timings.tsv"
+OVER="$ROOT/perf/OVER_5_MIN.md"
+
+if [ $# -lt 4 ] || [ "$3" != "--" ]; then
+  echo "usage: tools/timed <category> \"<label>\" -- <command...>" >&2
+  exit 2
+fi
+cat="$1"; label="$2"; shift 3
+
+mkdir -p "$ROOT/perf"
+[ -f "$LEDGER" ] || printf 'start_utc\tcategory\tlabel\tseconds\texit\tprev_seconds\tcommand\n' > "$LEDGER"
+
+# Previous successful duration for the same category+label, for comparison.
+prev=$(awk -F'\t' -v c="$cat" -v l="$label" '$2==c && $3==l && $5==0 {p=$4} END {print p}' "$LEDGER")
+
+start_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+t0=$(python3 -c 'import time; print(time.time())')
+"$@"
+rc=$?
+secs=$(python3 -c "import time; print('%.1f' % (time.time() - $t0))")
+
+cmdline=$(printf '%q ' "$@" | tr '\t\n' '  ')
+printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$start_iso" "$cat" "$label" "$secs" "$rc" "${prev:-}" "$cmdline" >> "$LEDGER"
+
+msg="[timed] $cat | $label | ${secs}s | exit $rc"
+[ -n "$prev" ] && msg="$msg | previous ${prev}s"
+echo "$msg" >&2
+
+if python3 -c "import sys; sys.exit(0 if float('$secs') > 300 else 1)"; then
+  [ -f "$OVER" ] || printf '# Operations over 5 minutes: open investigations\n\nEach entry must be investigated (cause, optimisation tried, re-measured) and then moved into PERFORMANCE.md.\n\n' > "$OVER"
+  printf -- '- [ ] %s %s "%s" took %ss (exit %s). Investigate before repeating.\n' "$start_iso" "$cat" "$label" "$secs" "$rc" >> "$OVER"
+  echo "[timed] OVER 5 MINUTES: investigation required (perf/OVER_5_MIN.md)" >&2
+fi
+exit $rc

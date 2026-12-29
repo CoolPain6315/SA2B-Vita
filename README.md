@@ -99,6 +99,12 @@ Open **Game Settings** from the LiveArea settings button or from inside the game
 
 ---
 
+## Building from Source
+
+Full instructions for setting up the Remill 5.0.7 Docker lifter, translating your own Steam `sonic2app.exe`, and compiling `eboot.bin` / `.vpk` with VitaSDK & CMake are documented in [BUILD.md](BUILD.md).
+
+---
+
 ## Reporting Issues
 
 Please open a [GitHub Issue](../../issues) with:
@@ -108,6 +114,14 @@ Please open a [GitHub Issue](../../issues) with:
 
 ---
 
+## License & Third-Party Notices
+
+This project is licensed under the **GNU General Public License v3.0 (`GPL-3.0-only`)** — see [LICENSE](LICENSE).
+
+Portions of the runtime (`runtime/crt/opensa2/`) and post-lift x87 IR passes (`research/OpenSA2/tools/`) are derived from **[OpenSA2](research/OpenSA2/NOTICE)** (`Copyright (C) 2026 kittycache`, `GPL-3.0-only`). Full attribution for OpenSA2 and third-party components (`pl_mpeg`, DejaVu/Bitstream Vera Fonts, Wine/Unicode/CLDR locale tables, Remill, and FFmpeg) is provided in [NOTICE](NOTICE) and [research/OpenSA2/THIRD_PARTY_NOTICES.md](research/OpenSA2/THIRD_PARTY_NOTICES.md).
+
+---
+
 ## Legal Disclaimer
 
-*Sonic Adventure 2* and *Sonic Adventure 2: Battle* are trademarks and © SEGA. This project is an unofficial, non-commercial fan port and is not affiliated with or endorsed by SEGA or Sony Interactive Entertainment. No original game data, binaries, textures, or audio files are distributed in this repository or its releases.
+*Sonic Adventure 2* and *Sonic Adventure 2: Battle* are trademarks and © SEGA. This project is an unofficial, non-commercial fan port and is not affiliated with or endorsed by SEGA or Sony Interactive Entertainment. No original game assets, textures, or audio files are distributed in this repository.

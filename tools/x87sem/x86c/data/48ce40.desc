@@ -1,0 +1,6 @@
+/* guest 0x0048CE40, collision of a probe against the polygon list of the object with id EAX (cdecl (probe); EBP
+ * frame aligned to 8; plain `ret`): for each polygon of the object's chain: the polygon in probe space (pushed matrix,
+ * 0x427040, 0x4274E0/0x4275B0 rotations, 0x426D50 transforms), the edge and plane tests, the contact point, normal
+ * (0x77F3A0, 0x77FC30, _CIsqrt) and angles (atan2 0x859B6A, acos 0x86BF10, asin 0x86BC80, _ftol 0x8287C0); up to
+ * 80h hits (9Ch bytes each) collected at 0x194A274, the nearest copied into the probe (+28h..+84h) and all of them
+ * to 0x1DDB660. EAX = the hit count (0 when the id is not listed). */

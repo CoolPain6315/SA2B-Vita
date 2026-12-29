@@ -1,0 +1,4 @@
+{
+"46d040": {"delta": 0, "why": "x86c cannot carry the FCOMP condition codes over the label at 0x46D09E (jmp from 0x46D0E0); depth trace: every path reaches 0x46D0EA at depth 1, FSTP, delta-0 callees 0x468E70 / 0x460E80, one RET"},
+"45b120": {"delta": 0, "why": "x86c lacks SETLE (0x45B2B0, integer only); x87: all paths reach 0x45B266 at depth 1, FMUL, call 0x8287C0 (delta -1), every RET at depth 0"}
+}

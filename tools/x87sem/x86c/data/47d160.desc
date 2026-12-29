@@ -1,0 +1,8 @@
+/* guest 0x0047D160, collision candidate gathering for the players (no arguments; EBP frame aligned to 8; plain `ret`):
+ * the one or two player positions ([0x1DEA6C0]/[0x1DEA6C4] +14h, else [0x1DD92B0]) are tested against the task list
+ * [0x1A5A2E0] (word count [0x19459D4], 12-byte entries {flags, task, object}, walked from the end): objects with a
+ * live handler and flag bit 100h at [[obj+34h]+4] get a centre (model centre + task position, or through a pushed
+ * matrix with the task's rotations 0x4275B0/0x4274E0/0x427680 and njCalcPoint), and a sphere test with the model
+ * radius + [0x171CAA4]; hits are appended to [0x1A5A2D0]/[0x1A5A2DC] (count [0x1A5A2C8] <= 80h, total word
+ * [0x1DE9484] < 400h). With [0x171CAAC] == 1 the same is done for the 20h-byte items of [0x19459DC] (distance by
+ * _CIsqrt 0x8290A0), hits copied to [0x1A5A2D4]. */

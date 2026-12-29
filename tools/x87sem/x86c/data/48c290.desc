@@ -1,0 +1,6 @@
+/* guest 0x0048C290, collision against the polygon list of the object with id ECX (edi -> the probe {pos, ...};
+ * EBP frame aligned to 8; plain `ret`): sets the probe's height window (+1Ch/+3Ch = y +/- the double at 0x905B98),
+ * walks the list [0x1A5A400] for id ECX, then each polygon of its chain: distance tests against the radius at
+ * 0x905B90, edge cross products, 0x48AF70 for the plane, the hit kept per side (+0Ch/+2Ch records) with the normal
+ * normalised (_CIsqrt 0x8290A0, 0x77F3A0), angles through 0x859B6A (atan2) and 0x86BC80 (asin) converted by _ftol
+ * 0x8287C0. EAX = 1 if anything was hit. */
