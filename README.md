@@ -81,21 +81,22 @@ Open **Game Settings** from the LiveArea settings button or from inside the game
 
 ## Installation
 
-1. **Download from [Releases](../../releases):**
-   - `SA2B-Vita-v1.0.vpk`
-   - The **SA2B-Vita Builder** archive for your OS (**Mac**, **Windows**, or **Linux**).
-2. **Build the PS Vita data folder from your Steam copy:**
+> **No precompiled `.vpk` is distributed.** Because `eboot.bin` statically links code translated from the original game executable, you must build the `.vpk` locally from your own Steam copy of `sonic2app.exe` using [BUILD.md](BUILD.md).
+
+1. **Build the `.vpk` from your own Steam `sonic2app.exe`:**
+   - Follow [BUILD.md](BUILD.md) to lift your unpacked Steam `sonic2app.exe` with Remill and compile `sa2v_game.vpk` with VitaSDK & CMake.
+2. **Download the Data Builder from [Releases](../../releases):**
+   - Grab the **SA2B-Vita Builder** archive for your OS (**Mac**, **Windows**, or **Linux**).
+3. **Build the PS Vita data folder from your Steam copy:**
    - Extract the builder archive (keep `SA2V-ModPack-0.9.zip` in the same folder as the builder).
    - **Windows:** Double-click `SA2V Builder (Windows).exe` *(if SmartScreen prompts, click More info → Run anyway)*.
    - **macOS:** Right-click `Start on Mac.command` → **Open** → **Open**.
    - **Linux:** Run `./Start on Linux.sh` *(requires `python3` and `ffmpeg` on `PATH`)*.
    - Point the builder at your Steam `Sonic Adventure 2` folder when prompted.
    - Answer `Y` for a fresh install (or `N` when updating an existing install so your saves/config are untouched).
-3. **Copy data to your PS Vita:**
+4. **Copy data & install on your PS Vita:**
    - Copy the generated `sa2v` folder from `OUTPUT - copy this sa2v folder to ux0-data` onto your Vita at `ux0:data/sa2v/` (so `ux0:data/sa2v/sonic2app.exe` exists).
-4. **Install the VPK:**
-   - Copy `SA2B-Vita-v1.0.vpk` to your PS Vita and install it with **VitaShell**.
-   - Launch **Sonic Adventure 2: Battle** from the LiveArea!
+   - Copy your compiled `.vpk` to your PS Vita, install it with **VitaShell**, and launch **Sonic Adventure 2: Battle** from the LiveArea!
 
 ---
 
