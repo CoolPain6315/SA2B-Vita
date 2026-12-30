@@ -13,6 +13,11 @@ for (const [name, digest] of Object.entries(expected)) {
     throw Error("Unsupported file " + name);
 }
 fs.mkdirSync(output);
+const ui = require("./typeset")(root + "mods/ui/");
+function asset(f) {
+  const name = /^mods\/ui\/([a-z]+)\.pak$/.exec(f);
+  return name && ui[name[1]] ? Buffer.from(ui[name[1]]) : fs.readFileSync(root + f);
+}
 const pages = require("./pages.json");
 function decode(p, d = fs.readFileSync(root + p.f)) {
   let { w, h, fmt, off, l, mask } = p,
@@ -44,7 +49,7 @@ const cache = {},
   log = [],
   stash = output + "audit/",
   miss = new Set();
-const src = (k) => (cache[k] ??= decode(pages[k], fs.readFileSync(root + pages[k].f)));
+const src = (k) => (cache[k] ??= decode(pages[k], asset(pages[k].f)));
 const at = (k, x, y) => 4 * (x + y * pages[k].w);
 function mask(k, x, y, w, h, how = "white") {
   const d = src(k),
@@ -1236,7 +1241,7 @@ buttons.D = resize(fonts.head.D, 12, 14);
 buttons.L = resize(fonts.head.L, 10, 14);
 for (let name of ["firstboot", "gsui", "svui", "optscreen"]) {
   const f = "mods/ui/" + name + ".pak",
-    d = fs.readFileSync(root + f);
+    d = asset(f);
   for (let j = 16; j < 16 + 32 * d[8]; j += 32) {
     let k = "ui_" + d.toString("ascii", j, d.indexOf(0, j)),
       w = d.readUInt16LE(j + 16),
@@ -1315,7 +1320,7 @@ async function save() {
   for (let [k, d] of Object.entries(dest)) {
     let p = pages[k],
       { w, h, off, fmt, m, f, mask } = p;
-    const file = (files[f] ??= fs.readFileSync(root + f));
+    const file = (files[f] ??= asset(f));
     let before = src(k),
       after = d,
       editCount = 0;
@@ -1389,7 +1394,7 @@ async function save() {
   for (let [f, b] of Object.entries(files)) {
     let target = output + "refined/" + f;
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    let orig = fs.readFileSync(root + f);
+    let orig = asset(f);
     assert.equal(orig.length, b.length);
     const spans = Object.values(pages)
       .filter((p) => p.f === f && dest[p.key])
@@ -1410,7 +1415,7 @@ async function save() {
     fs.writeFileSync(target, b);
     manifest.push({
       f,
-      original: hash(orig),
+      original: expected[f],
       translated: hash(b),
       size: b.length,
       pages: spans.map((p) => p.key),
