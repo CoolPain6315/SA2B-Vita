@@ -136,11 +136,11 @@ static void g_chip(sa2v_canvas *c, int x, int y, int w, int h, const char *kick,
     else if (sa2v_gs_wrap(c, x + 14, y + (h > 60 ? 27 : 21), h > 60 ? 14 : 13, w - 28, GF13, t, G_WHT, 0, 3, 1) > 3) sa2v_gs_help_cut++;
 }
 static const struct { const char *n; uint32_t c; } GS_COL[] = {
-    { "Green", RGB(40, 230, 90) }, { "Red", RGB(240, 40, 40) }, { "Light Blue", RGB(110, 215, 255) }, { "Dark Blue", RGB(30, 70, 230) },
-    { "Blue", RGB(40, 120, 255) }, { "Yellow", RGB(255, 220, 40) }, { "Pink", RGB(255, 120, 200) },
-    { "Purple", RGB(150, 70, 225) }, { "Dark Purple", RGB(120, 40, 190) }, { "Orange", RGB(255, 140, 30) }
+    { SA2V_TEXT("Green", "Vert"), RGB(40, 230, 90) }, { SA2V_TEXT("Red", "Rouge"), RGB(240, 40, 40) }, { SA2V_TEXT("Light Blue", "Bleu clair"), RGB(110, 215, 255) }, { SA2V_TEXT("Dark Blue", "Bleu nuit"), RGB(30, 70, 230) },
+    { SA2V_TEXT("Blue", "Bleu"), RGB(40, 120, 255) }, { SA2V_TEXT("Yellow", "Jaune"), RGB(255, 220, 40) }, { SA2V_TEXT("Pink", "Rose"), RGB(255, 120, 200) },
+    { SA2V_TEXT("Purple", "Violet"), RGB(150, 70, 225) }, { SA2V_TEXT("Dark Purple", "Violet fonce"), RGB(120, 40, 190) }, { "Orange", RGB(255, 140, 30) }
 };
-static int gs_onoff(const char *v) { return !strcmp(v, "On") ? 1 : !strcmp(v, "Off") ? 0 : -1; }
+static int gs_onoff(const char *v) { return !strcmp(v, SA2V_TEXT("On", "Oui")) ? 1 : !strcmp(v, SA2V_TEXT("Off", "Non")) ? 0 : -1; }
 static const char *gs_val(const sa2v_optscreen *s, int i, char *b, size_t n) {
     snprintf(b, n, "%s", sa2v_optscreen_row_value(s, i));
     char *p = strstr(b, " %"); if (p) memmove(p, p + 1, strlen(p));
@@ -198,7 +198,7 @@ static void gs_pane(const sa2v_optscreen *s, sa2v_canvas *c) {
     if (is_page(r)) {
         static sa2v_optscreen t; t = *s; open_page(&t, ROWS[r].n);
         g_put(c, "kick_inmenu", x, y0 + 68, 0, 0);
-        snprintf(b, sizeof b, t.nrows == 1 ? "%d SETTING" : "%d SETTINGS", t.nrows); sa2v_gs_text(c, x + w, y0 + 74, GK11, b, G_GREY, 2);
+        snprintf(b, sizeof b, t.nrows == 1 ? SA2V_TEXT("%d SETTING", "%d OPTION") : SA2V_TEXT("%d SETTINGS", "%d OPTIONS"), t.nrows); sa2v_gs_text(c, x + w, y0 + 74, GK11, b, G_GREY, 2);
         for (int k = 0; k < t.nrows && k < (t.nrows > 7 ? 6 : 7); k++) {
             const int y = y0 + 106 + k * 32; const char *v = gs_val(&t, k, b, sizeof b); const int oo = gs_onoff(v);
             sa2v_gs_text(c, x + 6, y, GF16, sa2v_optscreen_row_label(&t, k), G_WHT, 0);
@@ -206,10 +206,10 @@ static void gs_pane(const sa2v_optscreen *s, sa2v_canvas *c) {
             g_rect(c, x, y + 16, x + w, y + 17, RGB(120, 220, 240), 70);
         }
     } else {
-        sa2v_gs_text(c, x + 6, y0 + 106, GF18, "Returns every setting to its default:", G_WHT, 0);
+        sa2v_gs_text(c, x + 6, y0 + 106, GF18, SA2V_TEXT("Returns every setting to its default:", "Retablit tous les reglages d'origine."), G_WHT, 0);
         sa2v_gs_text(c, x + 6, y0 + 134, GF19, sa2v_mode_names[0], G_PALE, 0);
     }
-    g_chip(c, x, y0 + GS_ABOUT_Y, w, GS_ABOUT_H, "ABOUT", gs_about(s, tmp, sizeof tmp));
+    g_chip(c, x, y0 + GS_ABOUT_Y, w, GS_ABOUT_H, SA2V_TEXT("ABOUT", "INFOS"), gs_about(s, tmp, sizeof tmp));
 }
 static void gs_top(const sa2v_optscreen *s, sa2v_canvas *c) {
     const int x = GS_WX + GS_CAT_X;
@@ -290,8 +290,8 @@ static void gs_draw(const sa2v_optscreen *s, sa2v_canvas *c, const int *rect) {
     if (s->confirm) {
         dim_all(c, RGB(0, 4, 20), 165);
         g_put(c, "confirm", 200, 140, 0, 0);
-        sa2v_gs_text(c, 480, 224, GF19, "Put every setting back", G_WHT, 1);
-        sa2v_gs_text(c, 480, 250, GF19, "to how it started?", G_WHT, 1);
+        sa2v_gs_text(c, 480, 224, GF19, SA2V_TEXT("Put every setting back", "Retablir tous les"), G_WHT, 1);
+        sa2v_gs_text(c, 480, 250, GF19, SA2V_TEXT("to how it started?", "reglages d'origine ?"), G_WHT, 1);
         for (int k = 0; k < 2; k++) { const int x = 284 + k * 206; g_row(c, x, 296, 186, 42, s->confirm_sel == k); g_put(c, k ? "w_no" : "w_yes", x + 93, 317, 1, 1); }
         g_cursor(c, 284 + s->confirm_sel * 206, 296, 186, 42);
         g_rect(c, 0, 496, 960, 544, RGB(0, 0, 0), 255);

@@ -407,7 +407,7 @@ def go_time():
     return "%s%s%02d:%02d" % (s, sign, abs(m) // 60, abs(m) % 60)
 
 
-def convert(sa2, pack, outdir, first, ffmpeg_override=None, no_movies=False):
+def convert(sa2, pack, outdir, first, ffmpeg_override=None, no_movies=False, french=False):
     try:
         z = zipfile.ZipFile(pack)
     except (OSError, zipfile.BadZipFile) as ex:
@@ -435,6 +435,12 @@ def convert(sa2, pack, outdir, first, ffmpeg_override=None, no_movies=False):
                 kept += 1
                 continue
             out = os.path.join(outdir, e["out"])
+            # The pack includes a first-install config, so the VPK fallback
+            # alone cannot select French. Leave existing configurations alone.
+            init_fr = french and first and e.get("first_install") and e["out"] == "save/Config/UserConfig.cfg"
+            if init_fr and os.path.exists(out):
+                kept += 1
+                continue
             kind = e["kind"]
             if kind == "movie":
                 movies.append(e)
@@ -448,6 +454,10 @@ def convert(sa2, pack, outdir, first, ffmpeg_override=None, no_movies=False):
                 data = member(e["blob"])
                 if sha256_bytes(data) != e["sha256"]:
                     raise Stop("mod pack file damaged: %s (download the pack again)" % e["out"])
+                if init_fr:
+                    if data.count(b'Language="0"') != 1:
+                        raise Stop("Unexpected language field in the default UserConfig.cfg")
+                    data = data.replace(b'Language="0"', b'Language="3"')
                 vlog("raw   %s <- %s" % (e["out"], e["blob"]))
                 write_atomic(out, data)
             elif kind == "delta":
@@ -501,6 +511,7 @@ def main():
     g.add_argument("--update", action="store_true", help="answer N to the save question: keep your save (no prompt)")
     ap.add_argument("--yes", action="store_true", help="use the Steam folder that was found without asking")
     ap.add_argument("--ffmpeg", help="ffmpeg program to use for the cutscene movies")
+    ap.add_argument("--french", action="store_true", help="use French text when creating a new UserConfig.cfg")
     ap.add_argument("--no-movies", action="store_true", help="skip the optional ffmpeg movie conversion")
     ap.add_argument("--no-pause", action="store_true", help="do not wait for Enter at the end")
     ap.add_argument("-v", "--verbose", action="store_true", help="print every file as it is made")
@@ -544,7 +555,7 @@ def main():
                     "N = update, your save is kept. " + ("[Y/n] " if fresh else "[y/N] ")).lower()
             first = True if a.startswith("y") else (fresh and not a.startswith("n"))
         print()
-        convert(sa2, pack, outdir, first, o.ffmpeg, o.no_movies)
+        convert(sa2, pack, outdir, first, o.ffmpeg, o.no_movies, french=o.french)
     except EOFError:
         print("\nSTOPPED: no answer (input closed).")
         return 1
