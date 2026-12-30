@@ -132,3 +132,28 @@ This builds `build/vita-release/eboot.bin` and packages `build/vita-release/sa2v
 ## Step 5 — Build the Vita Data Folder
 
 Use the cross-platform builder in `builder/` (or the release builder archive) with your Steam *Sonic Adventure 2* installation to generate the `ux0:data/sa2v/` folder, copy it to your PS Vita, and install the compiled `.vpk` via VitaShell.
+
+## Optional French interface
+
+For a French build, add `-DSA2V_UI_FR=ON` to the CMake invocation in step 4.
+Pass `--french` to `tools/sa2v_builder.py` on a fresh install so that the
+generated UserConfig.cfg also selects French text (language 3). Update mode
+leaves existing configurations alone. Neither switch changes the voice track.
+
+The C switch covers native settings text, Chao World help and prize labels.
+The settings font atlas supports printable ASCII. Some headings, prompts and
+LiveArea elements are baked into art and require separately localized assets.
+This repository does not distribute game textures or a mod pack.
+
+Run the language tests from the repository root with a host C compiler and Python 3.
+
+```sh
+for lang in 0 1; do
+    cc -std=gnu99 -DSA2V_UI_FR=$lang -Iruntime/native \
+        runtime/tests/test_ui_language.c runtime/native/sa2v_optscreen.c \
+        runtime/native/sa2v_options.c runtime/native/sa2v_optpack.c \
+        runtime/native/sa2v_font_data.c -lm -o /tmp/sa2v-ui-test || exit 1
+    /tmp/sa2v-ui-test || exit 1
+done
+python3 tools/test_sa2v_builder_language.py
+```

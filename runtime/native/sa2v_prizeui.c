@@ -1,4 +1,5 @@
 /* sa2v_prizeui.c: see sa2v_prizeui.h. */
+#include "sa2v_ui_text.h"
 #include "sa2v_prizeui.h"
 #include <math.h>
 #include <stdio.h>
@@ -61,7 +62,7 @@ void pz_ring_text(unsigned n, char *b, unsigned cap) {
     if (n >= 1000) snprintf(b, cap, "+%u,%03u", n / 1000, n % 1000); else snprintf(b, cap, "+%u", n);
 }
 void pz_loss_text(const sa2v_prize_t *p, char *b, unsigned cap) {
-    static const char *const nm[4] = { "Swim", "Fly", "Run", "Power" };
+    static const char *const nm[4] = { SA2V_TEXT("Swim", "Nage"), SA2V_TEXT("Fly", "Vol"), SA2V_TEXT("Run", "Course"), SA2V_TEXT("Power", "Force") };
     unsigned o = 0; b[0] = 0;
     for (int i = 0; i < 4; i++) if (p->drives[i]) o += (unsigned)snprintf(b + o, o < cap ? cap - o : 0, "%sx%u %s", o ? ", " : "", p->drives[i], nm[i]);
     if (p->rings) {
@@ -219,7 +220,7 @@ static int pz_draw_card_box(const pz_regions *r, int x, int y, int pic, int bord
 }
 static int pz_draw_rows(const pz_regions *r, const pz_view *v, int x0, int yy, int cw, int row_pitch, int ring_gap, pz_sprite *o, int *np, int cap) {
     static const int PRI[4] = { 3, 2, 0, 1 };
-    static const char *const NM[4] = { "SWIM", "FLY", "RUN", "POWER" };
+    static const char *const NM[4] = { SA2V_TEXT("SWIM", "NAGE"), SA2V_TEXT("FLY", "VOL"), SA2V_TEXT("RUN", "COURSE"), SA2V_TEXT("POWER", "FORCE") };
     int order[4], nd = 0;
     for (int p = 0; p < 4; p++) if (v->win.drives[PRI[p]]) order[nd++] = PRI[p];
     int n = *np; char t[32];
@@ -289,8 +290,8 @@ static int layout_compact(const pz_regions *r, const pz_view *v, pz_sprite *o, i
     int yy = wy + head + 6;
     yy = pz_draw_rows(r, v, wx + 12, yy, W - 24, row_pitch, 34, o, &n, cap);
     if (v->karate) {
-        float kr = 11.0f / 22.0f; pz_fit_fbi(r, "+100 RINGS / ROUND", kr, W - 24, &kr);
-        n = text_s(r, 6, wx + 12, yy + 7, "+100 RINGS / ROUND", RS_YELLOW, kr, o, n, cap);
+        float kr = 11.0f / 22.0f; pz_fit_fbi(r, SA2V_TEXT("+100 RINGS / ROUND", "+100 RINGS / MANCHE"), kr, W - 24, &kr);
+        n = text_s(r, 6, wx + 12, yy + 7, SA2V_TEXT("+100 RINGS / ROUND", "+100 RINGS / MANCHE"), RS_YELLOW, kr, o, n, cap);
         yy += 18;
     }
     int upx = 0, upy = 0;
@@ -368,8 +369,8 @@ static int layout_narrow(const pz_regions *r, const pz_view *v, pz_sprite *o, in
     int yy = y0 + head + 6;
     yy = pz_draw_rows(r, v, x0 + PAD, yy, cw, row_pitch, 32, o, &n, cap);
     if (v->karate) {
-        float kr = 11.0f / 22.0f; pz_fit_fbi(r, "+100 RINGS / ROUND", kr, cw, &kr);
-        n = text_s(r, 6, x0 + PAD, yy + 7, "+100 RINGS / ROUND", RS_YELLOW, kr, o, n, cap);
+        float kr = 11.0f / 22.0f; pz_fit_fbi(r, SA2V_TEXT("+100 RINGS / ROUND", "+100 RINGS / MANCHE"), kr, cw, &kr);
+        n = text_s(r, 6, x0 + PAD, yy + 7, SA2V_TEXT("+100 RINGS / ROUND", "+100 RINGS / MANCHE"), RS_YELLOW, kr, o, n, cap);
         yy += 18;
     }
     if (v->unlock) {

@@ -1,6 +1,7 @@
 /* sa2v_mainmenu.c: Compact Vita main menu (omits Steam-only Leaderboards/Achievements/DLC),
  * optional CHAO WORLD shortcut row (sa2v_opt.cw_menu_btn), frontend texture-list cache,
  * loading-screen visibility (hide_loading), and "...saving" top-right anchor. */
+#include "sa2v_ui_text.h"
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
@@ -43,7 +44,7 @@
 #define MAINMENU_GUEST_LIMIT           0x0A000000u
 #define FILESELECT_STAGE_LABELS        0x008A0470u
 
-static const char cw_description[] = "\tVisit the Chao Garden.";
+static const char cw_description[] = SA2V_TEXT("\tVisit the Chao Garden.", "\tVisite le jardin Chao.");
 
 enum { MENU_CONTEXT_NONE, MENU_CONTEXT_EXTRA, MENU_CONTEXT_OPTIONS };
 static int menu_context;

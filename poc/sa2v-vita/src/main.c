@@ -8,6 +8,7 @@
  * The only traps/stops: rt trap (unimplemented import, window fault), glue trap (untranslated function), ExitProcess,
  * entry returned, watchdog. Never force-quits a frozen game: the watchdog logs first and then ends the process itself. */
 #include "../../../runtime/gxm/sa2v_pace.h"
+#include "../../../runtime/native/sa2v_ui_text.h"
 #include "sa2v_rt.h"
 #ifdef SA2V_HAVE_BUILD_CFG_H
 #include "sa2v_build_cfg.h"   /* generated in the build dir: SA2V_BUILD_TAG (own header so a new tag recompiles only main.c) */
@@ -5347,7 +5348,7 @@ int main(void) {
         SceIoStat st;
         if (sceIoGetstat(SAVE_ROOT "/Config/UserConfig.cfg", &st) < 0) {
             static const char cfg[] = "<?xml version=\"1.0\" ?>\n<Configs FullScreen=\"1\" Display=\"0\" Width=\"960\" "
-                                      "Height=\"544\" RefreshRate=\"60\" Language=\"0\" Analytics=\"0\" />\n";
+                                      "Height=\"544\" RefreshRate=\"60\" Language=\"" SA2V_TEXT("0", "3") "\" Analytics=\"0\" />\n";
             SceUID f = sceIoOpen(SAVE_ROOT "/Config/UserConfig.cfg", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
             if (f >= 0) { sceIoWrite(f, cfg, sizeof cfg - 1); sceIoClose(f); }
             lg("INFO  wrote " SAVE_ROOT "/Config/UserConfig.cfg -> %#x", (unsigned)f);

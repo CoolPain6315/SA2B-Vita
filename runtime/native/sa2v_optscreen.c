@@ -1,4 +1,5 @@
 /* sa2v_optscreen.c: Game Settings UI for SA2B-Vita. Core (menu + software drawing) is plain C99; Vita driver at the end. */
+#include "sa2v_ui_text.h"
 #include "sa2v_optscreen.h"
 #include "sa2v_font.h"
 #include "sa2v_optpack.h"
@@ -16,105 +17,105 @@ static const struct {
     int page; const char *key, *label, *help;
     int n; const char *val[9];
 } ROWS[] = {
-    { SA2V_OS_PAGE_TOP, K_PAGE,    "Graphics",         "Graphics profile, frame rate and resolution.", SA2V_OS_PAGE_GRAPHICS, { 0 } },
-    { SA2V_OS_PAGE_TOP, K_PAGE,    "Gameplay",         "Optional gameplay and control adjustments.", SA2V_OS_PAGE_GAMEPLAY, { 0 } },
-    { SA2V_OS_PAGE_TOP, K_PAGE,    "Interface",        "Loading screens and main menu shortcuts.", SA2V_OS_PAGE_INTERFACE, { 0 } },
-    { SA2V_OS_PAGE_TOP, K_PAGE,    "Audio",            "Music, sound effects and voice volume.", SA2V_OS_PAGE_AUDIO, { 0 } },
-    { SA2V_OS_PAGE_TOP, K_PAGE,    "Chao World",       "Optional Chao Race, Karate and Chaos Drive extras.", SA2V_OS_PAGE_CHAO, { 0 } },
-    { SA2V_OS_PAGE_TOP, K_PAGE,    "Test Cheats",      "Testing aids: unlocks and emblems. Saves are not written.", SA2V_OS_PAGE_TEST, { 0 } },
-    { SA2V_OS_PAGE_TOP, K_RESTORE, "Restore Defaults", "Return every setting to its Sonic Adventure 2: Battle default.", 0, { 0 } },
+    { SA2V_OS_PAGE_TOP, K_PAGE,    SA2V_TEXT("Graphics", "Image"),         SA2V_TEXT("Graphics profile, frame rate and resolution.", "Profil graphique, fluidite et resolution."), SA2V_OS_PAGE_GRAPHICS, { 0 } },
+    { SA2V_OS_PAGE_TOP, K_PAGE,    SA2V_TEXT("Gameplay", "Actions"),         SA2V_TEXT("Optional gameplay and control adjustments.", "Reglages du jeu et des commandes."), SA2V_OS_PAGE_GAMEPLAY, { 0 } },
+    { SA2V_OS_PAGE_TOP, K_PAGE,    "Interface",        SA2V_TEXT("Loading screens and main menu shortcuts.", "Chargement et raccourcis du menu principal."), SA2V_OS_PAGE_INTERFACE, { 0 } },
+    { SA2V_OS_PAGE_TOP, K_PAGE,    "Audio",            SA2V_TEXT("Music, sound effects and voice volume.", "Volume de la musique, des effets et des voix."), SA2V_OS_PAGE_AUDIO, { 0 } },
+    { SA2V_OS_PAGE_TOP, K_PAGE,    SA2V_TEXT("Chao World", "Monde Chao"),       SA2V_TEXT("Optional Chao Race, Karate and Chaos Drive extras.", "Options de course, de karate et des Chaos Drives."), SA2V_OS_PAGE_CHAO, { 0 } },
+    { SA2V_OS_PAGE_TOP, K_PAGE,    SA2V_TEXT("Test Cheats", "Tests"),      SA2V_TEXT("Testing aids: unlocks and emblems. Saves are not written.", "Debloque le contenu et les emblemes. Sauvegarde inactive."), SA2V_OS_PAGE_TEST, { 0 } },
+    { SA2V_OS_PAGE_TOP, K_RESTORE, SA2V_TEXT("Restore Defaults", "Reinitialiser"), SA2V_TEXT("Return every setting to its Sonic Adventure 2: Battle default.", "Retablit les valeurs d'origine."), 0, { 0 } },
 
-    { SA2V_OS_PAGE_GRAPHICS, "gfx_profile", "Graphics Profile", "Original: stock visuals. Optimised: small visual tweaks for speed. Performance: fewer particles and distant updates for maximum frame rate.",
-      3, { "Original", "Optimised", "Performance" } },
-    { SA2V_OS_PAGE_GRAPHICS, "frame_rate", "Frame Rate", "Unlocked: up to 60 FPS. 30 FPS: locked 30 FPS everywhere for even pacing. Game speed stays the same.",
-      2, { "Unlocked", "30 FPS" } },
-    { SA2V_OS_PAGE_GRAPHICS, "resolution", "Resolution", "Full: native 960x544. Dynamic: drops to 720x408 only when GPU-bound. Lower: always 720x408 for maximum speed.",
-      3, { "Full", "Dynamic", "Lower" } },
+    { SA2V_OS_PAGE_GRAPHICS, "gfx_profile", SA2V_TEXT("Graphics Profile", "Profil graphique"), SA2V_TEXT("Original: stock visuals. Optimised: small visual tweaks for speed. Performance: fewer particles and distant updates for maximum frame rate.", "Original conserve les graphismes. Optimise ameliore la fluidite. Performance reduit les particules et la frequence des mises a jour au loin."),
+      3, { "Original", SA2V_TEXT("Optimised", "Optimise"), "Performance" } },
+    { SA2V_OS_PAGE_GRAPHICS, "frame_rate", SA2V_TEXT("Frame Rate", "Fluidite"), SA2V_TEXT("Unlocked: up to 60 FPS. 30 FPS: locked 30 FPS everywhere for even pacing. Game speed stays the same.", "Libre permet jusqu'a 60 images par seconde. Le mode 30 FPS fixe la cadence sans changer la vitesse du jeu."),
+      2, { SA2V_TEXT("Unlocked", "Libre"), "30 FPS" } },
+    { SA2V_OS_PAGE_GRAPHICS, "resolution", "Resolution", SA2V_TEXT("Full: native 960x544. Dynamic: drops to 720x408 only when GPU-bound. Lower: always 720x408 for maximum speed.", "Pleine affiche 960x544. Auto passe a 720x408 si necessaire. Basse reste a 720x408 pour plus de fluidite."),
+      3, { SA2V_TEXT("Full", "Pleine"), SA2V_TEXT("Dynamic", "Auto"), SA2V_TEXT("Lower", "Basse") } },
 
-    { SA2V_OS_PAGE_GAMEPLAY, "light_dash_tri", "Light Dash on Triangle", "Press Triangle near a trail of rings to Light Speed Dash (Sonic, Shadow). The action button keeps its other moves.",
-      2, { "Off", "On" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "modern_grind", "No Delayed Rail Grinding", "Stay balanced on rails: no hanging off the side, no slowing down, and no falling off on sharp curves.",
-      2, { "Off", "On" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "no_low_bounce", "Consistent Homing Bounce", "Holding jump after a homing attack always gives the high bounce.",
-      2, { "Off", "On" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "grind_input_fix", "Analog Stick Calibration Fix", "Fixes the over-sensitive analog stick curve from the GameCube-era port, making rail grinding and precision steering smoother.",
-      2, { "Off", "On" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "better_rail", "Bumper Rail Switching", "Reliable high-speed rail switching. Default + Bumper: stick or L/R bumpers. Default only: stick. Bumper only: L/R only.",
-      4, { "Off", "Default + Bumper", "Default only", "Bumper only" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "homing_teleport", "Shadow Homing Warp", "Shadow vanishes in a cross of light with a fading afterimage when homing onto an enemy, and reappears as he hits it.",
-      2, { "Off", "On" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "snap_col", "Warp Effect Colour", "The colour of Shadow's Homing Warp light streaks and afterimage. Enable Homing Reticle to draw the effect sprites.",
-      4, { "Green", "Blue", "Yellow", "Red" } },
-    { SA2V_OS_PAGE_GAMEPLAY, K_PAGE, "Homing Reticle", "Enable a homing lock-on reticle and pick its colour for each speed character.", SA2V_OS_PAGE_HOMING, { 0 } },
-    { SA2V_OS_PAGE_HOMING, "homing_reticle", "Homing Reticle", "Shows a spinning lock-on reticle on your homing target in mid-air (Sonic, Shadow, Amy, Metal Sonic).",
-      2, { "Off", "On" } },
-    { SA2V_OS_PAGE_HOMING, "ret_sound", "Lock-on Sound", "Plays a short beep when the reticle locks onto a new target.",
-      2, { "Off", "On" } },
-    { SA2V_OS_PAGE_HOMING, "ret_col_sonic", "Sonic Reticle Colour", "The colour of the homing reticle when playing as Sonic.",
-      7, { "Green", "Red", "Light Blue", "Dark Blue", "Yellow", "Pink", "Dark Purple" } },
-    { SA2V_OS_PAGE_HOMING, "ret_col_shadow", "Shadow Reticle Colour", "The colour of the homing reticle when playing as Shadow.",
-      7, { "Green", "Red", "Light Blue", "Dark Blue", "Yellow", "Pink", "Dark Purple" } },
-    { SA2V_OS_PAGE_HOMING, "ret_col_amy", "Amy Reticle Colour", "The colour of the homing reticle when playing as Amy.",
-      7, { "Green", "Red", "Light Blue", "Dark Blue", "Yellow", "Pink", "Dark Purple" } },
-    { SA2V_OS_PAGE_HOMING, "ret_col_metal", "Metal Sonic Reticle Colour", "The colour of the homing reticle when playing as Metal Sonic.",
-      7, { "Green", "Red", "Light Blue", "Dark Blue", "Yellow", "Pink", "Dark Purple" } },
-    { SA2V_OS_PAGE_GAMEPLAY, K_PAGE, "Somersault Colour", "Choose the colour of the somersault flame and Flame Ring for each speed character.", SA2V_OS_PAGE_SOMERSAULT, { 0 } },
-    { SA2V_OS_PAGE_SOMERSAULT, "som_col_sonic", "Sonic Somersault Colour", "Flame and Flame Ring colour. Original keeps the stock orange flame. Needs the Flame Ring.",
-      7, { "Original", "Blue", "Yellow", "Pink", "Dark Purple", "Green", "Light Blue" } },
-    { SA2V_OS_PAGE_SOMERSAULT, "som_col_shadow", "Shadow Somersault Colour", "Flame and Flame Ring colour. Original keeps the stock orange flame. Needs the Flame Ring.",
-      7, { "Original", "Blue", "Yellow", "Pink", "Dark Purple", "Green", "Light Blue" } },
-    { SA2V_OS_PAGE_SOMERSAULT, "som_col_amy", "Amy Somersault Colour", "Flame and Flame Ring colour. Original keeps the stock orange flame. Needs the Flame Ring.",
-      7, { "Original", "Blue", "Yellow", "Pink", "Dark Purple", "Green", "Light Blue" } },
-    { SA2V_OS_PAGE_SOMERSAULT, "som_col_metal", "Metal Sonic Somersault Colour", "Flame and Flame Ring colour. Original keeps the stock orange flame. Needs the Flame Ring.",
-      7, { "Original", "Blue", "Yellow", "Pink", "Dark Purple", "Green", "Light Blue" } },
-    { SA2V_OS_PAGE_GAMEPLAY, K_PAGE, "Ancient Light Colour", "Choose the colour of the Ancient Light charge glow for each speed character.", SA2V_OS_PAGE_ALIGHT, { 0 } },
-    { SA2V_OS_PAGE_ALIGHT, "alc_col_sonic", "Sonic Ancient Light Colour", "Charge glow colour. Original keeps the stock glow. Needs the Ancient Light.",
-      8, { "Original", "Blue", "Red", "Pink", "Purple", "Yellow", "Green", "Orange" } },
-    { SA2V_OS_PAGE_ALIGHT, "alc_col_shadow", "Shadow Ancient Light Colour", "Charge glow colour. Original keeps the stock glow. Needs the Ancient Light.",
-      8, { "Original", "Blue", "Red", "Pink", "Purple", "Yellow", "Green", "Orange" } },
-    { SA2V_OS_PAGE_ALIGHT, "alc_col_amy", "Amy Ancient Light Colour", "Charge glow colour. Original keeps the stock glow. Needs the Ancient Light.",
-      8, { "Original", "Blue", "Red", "Pink", "Purple", "Yellow", "Green", "Orange" } },
-    { SA2V_OS_PAGE_ALIGHT, "alc_col_metal", "Metal Sonic Ancient Light Colour", "Charge glow colour. Original keeps the stock glow. Needs the Ancient Light.",
-      8, { "Original", "Blue", "Red", "Pink", "Purple", "Yellow", "Green", "Orange" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "mech_walker_physics", "Chao Walker Mech Speed", "Tails, Eggman and Dark Chao Walker use the Chao Walker's faster mech running speed and acceleration.",
-      2, { "Off", "On" } },
-    { SA2V_OS_PAGE_GAMEPLAY, "infinite_lives", "Infinite Lives", "Lives never run out. The life icon stays on screen without the number.",
-      2, { "Off", "On" } },
+    { SA2V_OS_PAGE_GAMEPLAY, "light_dash_tri", SA2V_TEXT("Light Dash on Triangle", "Light Dash sur Triangle"), SA2V_TEXT("Press Triangle near a trail of rings to Light Speed Dash (Sonic, Shadow). The action button keeps its other moves.", "Avec Sonic ou Shadow, appuie sur Triangle pres d'une file de Rings pour le Light Dash. La touche d'action garde ses autres fonctions."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_GAMEPLAY, "modern_grind", SA2V_TEXT("No Delayed Rail Grinding", "Equilibre sur les rails"), SA2V_TEXT("Stay balanced on rails: no hanging off the side, no slowing down, and no falling off on sharp curves.", "Garde l'equilibre sur les rails sans ralentir ni tomber dans les virages serres."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_GAMEPLAY, "no_low_bounce", SA2V_TEXT("Consistent Homing Bounce", "Rebond constant"), SA2V_TEXT("Holding jump after a homing attack always gives the high bounce.", "Apres une attaque ciblee, maintiens le saut pour toujours rebondir plus haut."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_GAMEPLAY, "grind_input_fix", SA2V_TEXT("Analog Stick Calibration Fix", "Calibrage du stick"), SA2V_TEXT("Fixes the over-sensitive analog stick curve from the GameCube-era port, making rail grinding and precision steering smoother.", "Reduit la sensibilite excessive du stick pour mieux controler les glissades et les virages."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_GAMEPLAY, "better_rail", SA2V_TEXT("Bumper Rail Switching", "Changement de rail"), SA2V_TEXT("Reliable high-speed rail switching. Default + Bumper: stick or L/R bumpers. Default only: stick. Bumper only: L/R only.", "Change de rail a pleine vitesse avec le stick, les touches L/R ou les deux."),
+      4, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("Default + Bumper", "Stick et L/R"), SA2V_TEXT("Default only", "Stick seul"), SA2V_TEXT("Bumper only", "L/R seuls") } },
+    { SA2V_OS_PAGE_GAMEPLAY, "homing_teleport", SA2V_TEXT("Shadow Homing Warp", "Teleportation de Shadow"), SA2V_TEXT("Shadow vanishes in a cross of light with a fading afterimage when homing onto an enemy, and reappears as he hits it.", "Shadow disparait dans un eclair en laissant une trainee et reapparait au contact de l'ennemi."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_GAMEPLAY, "snap_col", SA2V_TEXT("Warp Effect Colour", "Couleur de la trainee"), SA2V_TEXT("The colour of Shadow's Homing Warp light streaks and afterimage. Enable Homing Reticle to draw the effect sprites.", "Couleur de la trainee lumineuse de Shadow. Active le viseur pour afficher cet effet."),
+      4, { SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Red", "Rouge") } },
+    { SA2V_OS_PAGE_GAMEPLAY, K_PAGE, SA2V_TEXT("Homing Reticle", "Viseur"), SA2V_TEXT("Enable a homing lock-on reticle and pick its colour for each speed character.", "Active le viseur et choisis sa couleur pour chaque personnage de vitesse."), SA2V_OS_PAGE_HOMING, { 0 } },
+    { SA2V_OS_PAGE_HOMING, "homing_reticle", SA2V_TEXT("Homing Reticle", "Viseur"), SA2V_TEXT("Shows a spinning lock-on reticle on your homing target in mid-air (Sonic, Shadow, Amy, Metal Sonic).", "Affiche un viseur rotatif sur la cible en plein vol avec Sonic, Shadow, Amy et Metal Sonic."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_HOMING, "ret_sound", SA2V_TEXT("Lock-on Sound", "Son du viseur"), SA2V_TEXT("Plays a short beep when the reticle locks onto a new target.", "Un bip signale le verrouillage d'une nouvelle cible."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_HOMING, "ret_col_sonic", SA2V_TEXT("Sonic Reticle Colour", "Viseur de Sonic"), SA2V_TEXT("The colour of the homing reticle when playing as Sonic.", "Couleur du viseur de Sonic."),
+      7, { SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Red", "Rouge"), SA2V_TEXT("Light Blue", "Bleu clair"), SA2V_TEXT("Dark Blue", "Bleu nuit"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Dark Purple", "Violet fonce") } },
+    { SA2V_OS_PAGE_HOMING, "ret_col_shadow", SA2V_TEXT("Shadow Reticle Colour", "Viseur de Shadow"), SA2V_TEXT("The colour of the homing reticle when playing as Shadow.", "Couleur du viseur de Shadow."),
+      7, { SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Red", "Rouge"), SA2V_TEXT("Light Blue", "Bleu clair"), SA2V_TEXT("Dark Blue", "Bleu nuit"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Dark Purple", "Violet fonce") } },
+    { SA2V_OS_PAGE_HOMING, "ret_col_amy", SA2V_TEXT("Amy Reticle Colour", "Viseur d'Amy"), SA2V_TEXT("The colour of the homing reticle when playing as Amy.", "Couleur du viseur d'Amy."),
+      7, { SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Red", "Rouge"), SA2V_TEXT("Light Blue", "Bleu clair"), SA2V_TEXT("Dark Blue", "Bleu nuit"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Dark Purple", "Violet fonce") } },
+    { SA2V_OS_PAGE_HOMING, "ret_col_metal", SA2V_TEXT("Metal Sonic Reticle Colour", "Viseur de Metal Sonic"), SA2V_TEXT("The colour of the homing reticle when playing as Metal Sonic.", "Couleur du viseur de Metal Sonic."),
+      7, { SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Red", "Rouge"), SA2V_TEXT("Light Blue", "Bleu clair"), SA2V_TEXT("Dark Blue", "Bleu nuit"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Dark Purple", "Violet fonce") } },
+    { SA2V_OS_PAGE_GAMEPLAY, K_PAGE, SA2V_TEXT("Somersault Colour", "Feu de roulade"), SA2V_TEXT("Choose the colour of the somersault flame and Flame Ring for each speed character.", "Choisis la couleur de la flamme de roulade et de l'anneau de feu pour chaque personnage."), SA2V_OS_PAGE_SOMERSAULT, { 0 } },
+    { SA2V_OS_PAGE_SOMERSAULT, "som_col_sonic", SA2V_TEXT("Sonic Somersault Colour", "Flamme de Sonic"), SA2V_TEXT("Flame and Flame Ring colour. Original keeps the stock orange flame. Needs the Flame Ring.", "Couleur de la flamme. Original conserve la flamme orange. Necessite l'anneau de feu."),
+      7, { "Original", SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Dark Purple", "Violet fonce"), SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Light Blue", "Bleu clair") } },
+    { SA2V_OS_PAGE_SOMERSAULT, "som_col_shadow", SA2V_TEXT("Shadow Somersault Colour", "Flamme de Shadow"), SA2V_TEXT("Flame and Flame Ring colour. Original keeps the stock orange flame. Needs the Flame Ring.", "Couleur de la flamme. Original conserve la flamme orange. Necessite l'anneau de feu."),
+      7, { "Original", SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Dark Purple", "Violet fonce"), SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Light Blue", "Bleu clair") } },
+    { SA2V_OS_PAGE_SOMERSAULT, "som_col_amy", SA2V_TEXT("Amy Somersault Colour", "Flamme d'Amy"), SA2V_TEXT("Flame and Flame Ring colour. Original keeps the stock orange flame. Needs the Flame Ring.", "Couleur de la flamme. Original conserve la flamme orange. Necessite l'anneau de feu."),
+      7, { "Original", SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Dark Purple", "Violet fonce"), SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Light Blue", "Bleu clair") } },
+    { SA2V_OS_PAGE_SOMERSAULT, "som_col_metal", SA2V_TEXT("Metal Sonic Somersault Colour", "Flamme de Metal Sonic"), SA2V_TEXT("Flame and Flame Ring colour. Original keeps the stock orange flame. Needs the Flame Ring.", "Couleur de la flamme. Original conserve la flamme orange. Necessite l'anneau de feu."),
+      7, { "Original", SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Dark Purple", "Violet fonce"), SA2V_TEXT("Green", "Vert"), SA2V_TEXT("Light Blue", "Bleu clair") } },
+    { SA2V_OS_PAGE_GAMEPLAY, K_PAGE, SA2V_TEXT("Ancient Light Colour", "Lumiere ancienne"), SA2V_TEXT("Choose the colour of the Ancient Light charge glow for each speed character.", "Choisis la couleur de la lueur pendant la charge de la Lumiere ancienne."), SA2V_OS_PAGE_ALIGHT, { 0 } },
+    { SA2V_OS_PAGE_ALIGHT, "alc_col_sonic", SA2V_TEXT("Sonic Ancient Light Colour", "Lueur de Sonic"), SA2V_TEXT("Charge glow colour. Original keeps the stock glow. Needs the Ancient Light.", "Original conserve la lueur initiale. Necessite la Lumiere ancienne."),
+      8, { "Original", SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Red", "Rouge"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Purple", "Violet"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Green", "Vert"), "Orange" } },
+    { SA2V_OS_PAGE_ALIGHT, "alc_col_shadow", SA2V_TEXT("Shadow Ancient Light Colour", "Lueur de Shadow"), SA2V_TEXT("Charge glow colour. Original keeps the stock glow. Needs the Ancient Light.", "Original conserve la lueur initiale. Necessite la Lumiere ancienne."),
+      8, { "Original", SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Red", "Rouge"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Purple", "Violet"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Green", "Vert"), "Orange" } },
+    { SA2V_OS_PAGE_ALIGHT, "alc_col_amy", SA2V_TEXT("Amy Ancient Light Colour", "Lueur d'Amy"), SA2V_TEXT("Charge glow colour. Original keeps the stock glow. Needs the Ancient Light.", "Original conserve la lueur initiale. Necessite la Lumiere ancienne."),
+      8, { "Original", SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Red", "Rouge"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Purple", "Violet"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Green", "Vert"), "Orange" } },
+    { SA2V_OS_PAGE_ALIGHT, "alc_col_metal", SA2V_TEXT("Metal Sonic Ancient Light Colour", "Lueur de Metal Sonic"), SA2V_TEXT("Charge glow colour. Original keeps the stock glow. Needs the Ancient Light.", "Original conserve la lueur initiale. Necessite la Lumiere ancienne."),
+      8, { "Original", SA2V_TEXT("Blue", "Bleu"), SA2V_TEXT("Red", "Rouge"), SA2V_TEXT("Pink", "Rose"), SA2V_TEXT("Purple", "Violet"), SA2V_TEXT("Yellow", "Jaune"), SA2V_TEXT("Green", "Vert"), "Orange" } },
+    { SA2V_OS_PAGE_GAMEPLAY, "mech_walker_physics", SA2V_TEXT("Chao Walker Mech Speed", "Vitesse du Chao Walker"), SA2V_TEXT("Tails, Eggman and Dark Chao Walker use the Chao Walker's faster mech running speed and acceleration.", "Tails, Eggman et le Dark Chao Walker gagnent la vitesse et l'acceleration du Chao Walker."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_GAMEPLAY, "infinite_lives", SA2V_TEXT("Infinite Lives", "Vies infinies"), SA2V_TEXT("Lives never run out. The life icon stays on screen without the number.", "Les vies sont illimitees. Seule l'icone reste visible."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
 
-    { SA2V_OS_PAGE_INTERFACE, "hide_loading", "Hide Loading Screen", "Off shows Now Loading everywhere. On hides Omochao tips and Now Loading. Hybrid shows it everywhere except before a stage title card.",
-      3, { "Off", "On", "Hybrid" } },
-    { SA2V_OS_PAGE_INTERFACE, "cw_menu_btn", "Main Menu Chao World Button", "Adds a CHAO WORLD shortcut button directly to the main menu.",
-      2, { "Off", "On" } },
+    { SA2V_OS_PAGE_INTERFACE, "hide_loading", SA2V_TEXT("Hide Loading Screen", "Masquer le chargement"), SA2V_TEXT("Off shows Now Loading everywhere. On hides Omochao tips and Now Loading. Hybrid shows it everywhere except before a stage title card.", "Non affiche toujours le chargement. Oui le masque avec les conseils d'Omochao. Mixte le masque avant le titre du niveau."),
+      3, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui"), SA2V_TEXT("Hybrid", "Mixte") } },
+    { SA2V_OS_PAGE_INTERFACE, "cw_menu_btn", SA2V_TEXT("Main Menu Chao World Button", "Raccourci Monde Chao"), SA2V_TEXT("Adds a CHAO WORLD shortcut button directly to the main menu.", "Ajoute un raccourci vers le Monde Chao au menu principal."),
+      2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
 
-    { SA2V_OS_PAGE_AUDIO, "music_vol", "Music Volume", "How loud the music plays. Press Left or Right to adjust.", PCT, { 0 } },
-    { SA2V_OS_PAGE_AUDIO, "sfx_vol",   "Sound Effects Volume", "How loud sound effects play. Cutscenes keep their own level.", PCT, { 0 } },
-    { SA2V_OS_PAGE_AUDIO, "voice_vol", "Voice Volume", "How loud character voices play.", PCT, { 0 } },
+    { SA2V_OS_PAGE_AUDIO, "music_vol", SA2V_TEXT("Music Volume", "Volume musical"), SA2V_TEXT("How loud the music plays. Press Left or Right to adjust.", "Regle la musique avec les touches gauche et droite."), PCT, { 0 } },
+    { SA2V_OS_PAGE_AUDIO, "sfx_vol",   SA2V_TEXT("Sound Effects Volume", "Volume des effets"), SA2V_TEXT("How loud sound effects play. Cutscenes keep their own level.", "Volume des effets sonores. Les scenes gardent leur propre volume."), PCT, { 0 } },
+    { SA2V_OS_PAGE_AUDIO, "voice_vol", SA2V_TEXT("Voice Volume", "Volume des voix"), SA2V_TEXT("How loud character voices play.", "Regle le volume des voix des personnages."), PCT, { 0 } },
 
-    { SA2V_OS_PAGE_CHAO, "chao_race_prize", "Chao Race Prizes", "Every Chao Race awards Chaos Drives and Rings when you return to the garden.", 2, { "Off", "On" } },
-    { SA2V_OS_PAGE_CHAO, "chao_karate_prize", "Chao Karate Prizes", "Winning a Chao Karate tournament awards Chaos Drives and Rings. Every round won gives 100 Rings.", 2, { "Off", "On" } },
-    { SA2V_OS_PAGE_CHAO, "chao_lose_prize", "Prizes When Losing", "A Chao that does not win still earns a third of the prize.", 2, { "Off", "On" } },
-    { SA2V_OS_PAGE_CHAO, "chao_prize_preview", "Prize Preview", "Shows each race's and tournament's prize on the select menus.", 2, { "Off", "On" } },
-    { SA2V_OS_PAGE_CHAO, "chao_drive_power", "Chaos Drive Power", "How much a Chaos Drive raises its stat.", 3, { "Normal", "x2", "x3" } },
-    { SA2V_OS_PAGE_CHAO, "chao_drive_lucky", "Lucky Chaos Drives", "A Chao has a 25% chance to leave its Chaos Drive behind to be used again.", 2, { "Off", "On" } },
-    { SA2V_OS_PAGE_CHAO, "chao_drive_magnet", "Magnetic Chaos Drives", "Chaos Drives dropped by enemies fly straight to you.", 2, { "Off", "On" } },
-    { SA2V_OS_PAGE_CHAO, "chao_immortal", "Immortal Chao", "Chao never die of old age and never reincarnate. They stay at their current life stage.", 2, { "Off", "On" } },
-    { SA2V_OS_PAGE_CHAO, "chao_hud", "Chao World HUD", "Shows your Ring total while in Chao World.", 2, { "Off", "On" } },
+    { SA2V_OS_PAGE_CHAO, "chao_race_prize", SA2V_TEXT("Chao Race Prizes", "Prix des courses Chao"), SA2V_TEXT("Every Chao Race awards Chaos Drives and Rings when you return to the garden.", "Apres chaque course, gagne des Chaos Drives et des Rings au retour au jardin."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_CHAO, "chao_karate_prize", SA2V_TEXT("Chao Karate Prizes", "Prix du karate Chao"), SA2V_TEXT("Winning a Chao Karate tournament awards Chaos Drives and Rings. Every round won gives 100 Rings.", "Gagne des Chaos Drives et des Rings en remportant un tournoi, plus 100 Rings par manche gagnee."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_CHAO, "chao_lose_prize", SA2V_TEXT("Prizes When Losing", "Prix de consolation"), SA2V_TEXT("A Chao that does not win still earns a third of the prize.", "Meme en cas de defaite, ton Chao gagne un tiers du prix."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_CHAO, "chao_prize_preview", SA2V_TEXT("Prize Preview", "Apercu des prix"), SA2V_TEXT("Shows each race's and tournament's prize on the select menus.", "Affiche les prix des courses et des tournois dans les menus de selection."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_CHAO, "chao_drive_power", SA2V_TEXT("Chaos Drive Power", "Force des Chaos Drives"), SA2V_TEXT("How much a Chaos Drive raises its stat.", "Gain de capacite par Chaos Drive."), 3, { "Normal", "x2", "x3" } },
+    { SA2V_OS_PAGE_CHAO, "chao_drive_lucky", SA2V_TEXT("Lucky Chaos Drives", "Chaos Drives bonus"), SA2V_TEXT("A Chao has a 25% chance to leave its Chaos Drive behind to be used again.", "Ton Chao a une chance sur quatre de laisser le Chaos Drive pour une autre utilisation."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_CHAO, "chao_drive_magnet", SA2V_TEXT("Magnetic Chaos Drives", "Chaos Drives aimantes"), SA2V_TEXT("Chaos Drives dropped by enemies fly straight to you.", "Les Chaos Drives laches par les ennemis viennent vers toi."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_CHAO, "chao_immortal", SA2V_TEXT("Immortal Chao", "Chao immortels"), SA2V_TEXT("Chao never die of old age and never reincarnate. They stay at their current life stage.", "Les Chao ne meurent plus de vieillesse et ne se reincarnent plus. Ils gardent leur forme actuelle."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_CHAO, "chao_hud", SA2V_TEXT("Chao World HUD", "Affichage Chao"), SA2V_TEXT("Shows your Ring total while in Chao World.", "Affiche le total de Rings dans le Monde Chao."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
 
-    { SA2V_OS_PAGE_TEST, "cheat_unlock_all", "Unlock Everything (test)", "Testing only: opens every stage and upgrade. Your save is NOT written while this is on.", 2, { "Off", "On" } },
-    { SA2V_OS_PAGE_TEST, "cheat_emblems", "All Emblems (test)", "Testing only: 180 emblems. Your save is NOT written while this is on.", 2, { "Off", "On" } },
+    { SA2V_OS_PAGE_TEST, "cheat_unlock_all", SA2V_TEXT("Unlock Everything (test)", "Tout debloquer (test)"), SA2V_TEXT("Testing only: opens every stage and upgrade. Your save is NOT written while this is on.", "Ouvre tous les niveaux et les ameliorations. Sauvegarde inactive pendant le test."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
+    { SA2V_OS_PAGE_TEST, "cheat_emblems", SA2V_TEXT("All Emblems (test)", "Tous les emblemes (test)"), SA2V_TEXT("Testing only: 180 emblems. Your save is NOT written while this is on.", "Donne les 180 emblemes. Sauvegarde inactive pendant le test."), 2, { SA2V_TEXT("Off", "Non"), SA2V_TEXT("On", "Oui") } },
 };
 #define NROWS_ALL (int)(sizeof ROWS / sizeof ROWS[0])
 static const char *const PAGE_NAMES[SA2V_OS_PAGE_COUNT] = {
-    [SA2V_OS_PAGE_TOP]        = "GAME SETTINGS",
-    [SA2V_OS_PAGE_GRAPHICS]   = "GRAPHICS",
-    [SA2V_OS_PAGE_GAMEPLAY]   = "GAMEPLAY",
+    [SA2V_OS_PAGE_TOP]        = SA2V_TEXT("GAME SETTINGS", "PARAMETRES"),
+    [SA2V_OS_PAGE_GRAPHICS]   = SA2V_TEXT("GRAPHICS", "IMAGE"),
+    [SA2V_OS_PAGE_GAMEPLAY]   = SA2V_TEXT("GAMEPLAY", "ACTIONS"),
     [SA2V_OS_PAGE_INTERFACE]  = "INTERFACE",
     [SA2V_OS_PAGE_AUDIO]      = "AUDIO",
-    [SA2V_OS_PAGE_CHAO]       = "CHAO WORLD",
-    [SA2V_OS_PAGE_HOMING]     = "HOMING RETICLE",
-    [SA2V_OS_PAGE_SOMERSAULT] = "SOMERSAULT COLOUR",
-    [SA2V_OS_PAGE_TEST]       = "TEST CHEATS",
-    [SA2V_OS_PAGE_ALIGHT]     = "ANCIENT LIGHT COLOUR",
+    [SA2V_OS_PAGE_CHAO]       = SA2V_TEXT("CHAO WORLD", "MONDE CHAO"),
+    [SA2V_OS_PAGE_HOMING]     = SA2V_TEXT("HOMING RETICLE", "VISEUR"),
+    [SA2V_OS_PAGE_SOMERSAULT] = SA2V_TEXT("SOMERSAULT COLOUR", "FEU DE ROULADE"),
+    [SA2V_OS_PAGE_TEST]       = SA2V_TEXT("TEST CHEATS", "TESTS"),
+    [SA2V_OS_PAGE_ALIGHT]     = SA2V_TEXT("ANCIENT LIGHT COLOUR", "LUMIERE ANCIENNE"),
 };
 const char *sa2v_optscreen_page_name(int page) { return (page >= 0 && page < SA2V_OS_PAGE_COUNT && PAGE_NAMES[page]) ? PAGE_NAMES[page] : ""; }
 
@@ -420,11 +421,11 @@ static const char *help_text(const sa2v_optscreen *s, char *tmp, size_t tn) {
     if (!s->note && is_option(r) && sa2v_options_is_custom(&s->o, ROWS[r].key)) {
         int dv = 0; sa2v_options_default(&s->o, ROWS[r].key, &dv);
         char dvs[8]; snprintf(dvs, sizeof dvs, "%d %%", dv);
-        snprintf(tmp, tn, "%s (Default: %s)", h, ROWS[r].n == PCT ? dvs : dv >= 0 && dv < ROWS[r].n ? ROWS[r].val[dv] : "?");
+        snprintf(tmp, tn, SA2V_TEXT("%s (Default: %s)", "%s (Defaut : %s)"), h, ROWS[r].n == PCT ? dvs : dv >= 0 && dv < ROWS[r].n ? ROWS[r].val[dv] : "?");
         h = tmp;
     } else if (!s->note && is_restore(r)) {
         const int cc = sa2v_options_custom_count(&s->o, 0);
-        snprintf(tmp, tn, "%s %d setting%s changed.", h, cc, cc == 1 ? "" : "s");
+        snprintf(tmp, tn, SA2V_TEXT("%s %d setting%s changed.", "%s %d modification%s"), h, cc, cc == 1 ? "" : "s");
         h = tmp;
     }
     return h;
@@ -653,7 +654,7 @@ static void draw_a2(const sa2v_optscreen *s, sa2v_canvas *c, const int *rect) {
         sa2v_optimg gst;
         if (sa2v_optpack_image(g_pack, "gstitle", &gst))
             sa2v_optpack_blit(c, g_pack, "gstitle", 36, 39 - gst.h / 2, gst.w, gst.h, 0xFFFFFFFFu);
-        else a2_text(c, 40, 39, 40, "GAME SETTINGS", WHT, 0, 1);
+        else a2_text(c, 40, 39, 40, SA2V_TEXT("GAME SETTINGS", "PARAMETRES"), WHT, 0, 1);
     }
     if (s->page != SA2V_OS_PAGE_TOP && vr(640, 0, 320, 72)) {
         const char *tag = sa2v_optscreen_page_name(s->page);
@@ -701,8 +702,8 @@ static void draw_a2(const sa2v_optscreen *s, sa2v_canvas *c, const int *rect) {
         dim_all(c, RGB(0, 4, 24), 150);
         const int w = 580, h = 232, x = (c->w - w) / 2, y = 150;
         a2_plate(c, "plate_l", 234, x, y, w, h, 14, 255);
-        a2_wrap(c, x + 44, y + 50, 36, w - 88, 3, "Restore every setting to its default?", 26, WHT);
-        static const char *const yn[2] = { "YES", "NO" };
+        a2_wrap(c, x + 44, y + 50, 36, w - 88, 3, SA2V_TEXT("Restore every setting to its default?", "Retablir les reglages d'origine ?"), 26, WHT);
+        static const char *const yn[2] = { SA2V_TEXT("YES", "OUI"), SA2V_TEXT("NO", "NON") };
         for (int k = 0; k < 2; k++) {
             const int bx = x + 90 + k * 220, by = y + h - 74, on = s->confirm_sel == k;
             if (on) { a2_bar(c, 1, bx, by, 180, 46, 6, 255, 256); a2_cursor(c, bx, by, 180, 46, 10); }
@@ -717,10 +718,10 @@ static void draw_a2(const sa2v_optscreen *s, sa2v_canvas *c, const int *rect) {
         int x = 24;
         struct { int kind; const char *lab; } it[4];
         int n = 0;
-        if (s->confirm) { it[n].kind = 0; it[n++].lab = "Select"; it[n].kind = 1; it[n++].lab = "Back"; }
+        if (s->confirm) { it[n].kind = 0; it[n++].lab = SA2V_TEXT("Select", "Choix"); it[n].kind = 1; it[n++].lab = SA2V_TEXT("Back", "Retour"); }
         else {
-            it[n].kind = 3; it[n++].lab = "Start Game"; it[n].kind = 2; it[n++].lab = "Defaults";
-            it[n].kind = 0; it[n++].lab = top ? "Select" : "Change"; it[n].kind = 1; it[n++].lab = top ? "Save & Exit" : "Back";
+            it[n].kind = 3; it[n++].lab = SA2V_TEXT("Start Game", "Jouer"); it[n].kind = 2; it[n++].lab = SA2V_TEXT("Defaults", "Defaut");
+            it[n].kind = 0; it[n++].lab = top ? SA2V_TEXT("Select", "Choix") : SA2V_TEXT("Change", "Modifier"); it[n].kind = 1; it[n++].lab = top ? SA2V_TEXT("Save & Exit", "Sauver et sortir") : SA2V_TEXT("Back", "Retour");
         }
         for (int i = 0; i < n; i++) {
             if (it[i].kind == 3) {
@@ -837,7 +838,7 @@ void sa2v_optscreen_draw(const sa2v_optscreen *s, sa2v_canvas *c) {
     for (int y = 0; y < 74; y++) for (int x = BAND; x < BAND + (74 - y) * 6 / 10; x++) plot(c, x, y, RGB(196, 16, 40), 255);
     for (int y = 0; y < 30; y++) for (int x = 0; x < BAND; x++) plot(c, x, y, RGB(255, 255, 255), (unsigned)(30 - y));
     quad(c, 0, 74, BAND - 34, 81, 0.0f, RGB(248, 184, 0), 255);
-    text_shadow(c, &sa2v_font44, 36, 14, "GAME SETTINGS", RGB(255, 255, 255), 3);
+    text_shadow(c, &sa2v_font44, 36, 14, SA2V_TEXT("GAME SETTINGS", "PARAMETRES"), RGB(255, 255, 255), 3);
     if (s->page != SA2V_OS_PAGE_TOP) {
         const char *tag = sa2v_optscreen_page_name(s->page);
         const sa2v_font *tf = text_w(&sa2v_font30, tag) <= 240 ? &sa2v_font30 : &sa2v_font22;
@@ -899,8 +900,8 @@ void sa2v_optscreen_draw(const sa2v_optscreen *s, sa2v_canvas *c) {
             for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) plot(c, x, y, RGB(6, 18, 58), 225);
             quad(c, x0, y0, x1, y0 + 4, 0.f, RGB(80, 150, 255), 255); quad(c, x0, y1 - 4, x1, y1, 0.f, RGB(80, 150, 255), 255);
         }
-        wrap_text(c, &sa2v_font30, x0 + 30, y0 + 24, x1 - x0 - 60, 2, "Restore every setting to its default?", RGB(255, 255, 255));
-        static const char *const yn[2] = { "Yes", "No" };
+        wrap_text(c, &sa2v_font30, x0 + 30, y0 + 24, x1 - x0 - 60, 2, SA2V_TEXT("Restore every setting to its default?", "Retablir les reglages d'origine ?"), RGB(255, 255, 255));
+        static const char *const yn[2] = { SA2V_TEXT("Yes", "Oui"), SA2V_TEXT("No", "Non") };
         for (int k = 0; k < 2; k++) {
             const int bx = k ? 510 : 290, by = 286, on = s->confirm_sel == k;
             if (on) quad(c, bx - 20, by - 4, bx + 140, by + 40, 0.35f, RGB(255, 196, 0), 255);
@@ -913,15 +914,15 @@ void sa2v_optscreen_draw(const sa2v_optscreen *s, sa2v_canvas *c) {
     quad(c, 0, fy, c->w, fy + 2, 0.0f, RGB(248, 184, 0), 255);
     const int ty = fy + (38 - fh(&sa2v_font22)) / 2 + 1;
     if (s->confirm) {
-        button_any(c, 640, fy + 20, 0); text(c, &sa2v_font22, 660, ty, "Select", RGB(255, 255, 255));
-        button_any(c, 780, fy + 20, 1); text(c, &sa2v_font22, 800, ty, "Back", RGB(255, 255, 255));
+        button_any(c, 640, fy + 20, 0); text(c, &sa2v_font22, 660, ty, SA2V_TEXT("Select", "Choix"), RGB(255, 255, 255));
+        button_any(c, 780, fy + 20, 1); text(c, &sa2v_font22, 800, ty, SA2V_TEXT("Back", "Retour"), RGB(255, 255, 255));
         return;
     }
     const int top = s->page == SA2V_OS_PAGE_TOP;
-    button_any(c, 66, fy + 20, 3);  text(c, &sa2v_font22, 116, ty, "Start Game", RGB(255, 255, 255));
-    button_any(c, 320, fy + 20, 2); text(c, &sa2v_font22, 340, ty, "Defaults", RGB(255, 255, 255));
-    button_any(c, 520, fy + 20, 0); text(c, &sa2v_font22, 540, ty, top ? "Select" : "Change", RGB(255, 255, 255));
-    button_any(c, 700, fy + 20, 1); text(c, &sa2v_font22, 720, ty, top ? "Save & Exit" : "Back", RGB(255, 255, 255));
+    button_any(c, 66, fy + 20, 3);  text(c, &sa2v_font22, 116, ty, SA2V_TEXT("Start Game", "Jouer"), RGB(255, 255, 255));
+    button_any(c, 320, fy + 20, 2); text(c, &sa2v_font22, 340, ty, SA2V_TEXT("Defaults", "Defaut"), RGB(255, 255, 255));
+    button_any(c, 520, fy + 20, 0); text(c, &sa2v_font22, 540, ty, top ? SA2V_TEXT("Select", "Choix") : SA2V_TEXT("Change", "Modifier"), RGB(255, 255, 255));
+    button_any(c, 700, fy + 20, 1); text(c, &sa2v_font22, 720, ty, top ? SA2V_TEXT("Save & Exit", "Sauver et sortir") : SA2V_TEXT("Back", "Retour"), RGB(255, 255, 255));
 }
 
 /* ------------------------------------------------------------------------------------------------ Vita driver */
